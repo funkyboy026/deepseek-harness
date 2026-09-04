@@ -1,0 +1,122 @@
+/**
+ * The single external store the Ink tree subscribes to (`useSyncExternalStore`).
+ * Every mutation replaces `UiState` immutably; the transcript fold's
+ * same-reference rule means an ignored event notifies nobody.
+ * @module @deepseek-ai/dsh-tui/src/runner/store
+ */
+
+import type { CommandDescriptor } from '@deepseek-ai/dsh-commands'
+import type { SessionEvent } from '@deepseek-ai/dsh-session'
+import type { AskUserQuestionAnswer, AskUserQuestionItem } from '@deepseek-ai/dsh-user-questions'
+import { applyEvent } from '../model/transcript.ts'
+import type { Presenters, TranscriptState } from '../model/transcript.ts'
+
+/** A permission prompt waiting for the human. */
+export interface PendingApproval {
+  id: number
+  toolName: string
+  reason?: string
+  callId?: string
+  resolve(outcome: 'allowed-once' | 'rejected'): void
+}
+
+/** An ask-user batch waiting for the human. */
+export interface PendingQuestion {
+  id: number
+  questions: AskUserQuestionItem[]
+  resolve(answer: AskUserQuestionAnswer): void
+}
+
+/** One modal, shown FIFO. */
+export type Dialog =
+  | { kind: 'approval'; approval: PendingApproval }
+  | { kind: 'question'; question: PendingQuestion }
+
+/** Everything the Ink tree renders. */
+export interface UiState {
+  transcript: TranscriptState
+  dialogs: readonly Dialog[]
+  status: 'idle' | 'running'
+  notice: string | undefined
+  expanded: boolean
+  commands: readonly CommandDescriptor[]
+}
+
+function dialogId(dialog: Dialog): number {
+  return dialog.kind === 'approval' ? dialog.approval.id : dialog.question.id
+}
+
+/** Immutable UI state holder with change notification. */
+export class TuiStore {
+  private state: UiState
+  private readonly listeners = new Set<() => void>()
+
+  /**
+   * @param initial - the transcript folded before the first render (empty or the resumed log).
+   */
+  constructor(initial: TranscriptState) {
+    this.state = { transcript: initial, dialogs: [], status: 'idle', notice: undefined, expanded: false, commands: [] }
+  }
+
+  /** @returns the current immutable state. */
+  getSnapshot(): UiState {
+    return this.state
+  }
+
+  /**
+   * @param listener - called after every change.
+   * @returns the unsubscribe function.
+   */
+  subscribe(listener: () => void): () => void {
+    this.listeners.add(listener)
+    return () => { this.listeners.delete(listener) }
+  }
+
+  private set(next: UiState): void {
+    this.state = next
+    for (const listener of this.listeners) listener()
+  }
+
+  /**
+   * Fold one session event; ignored events notify nobody.
+   * @param event - the committed event.
+   * @param presenters - agent-scoped presenters.
+   */
+  applyEvent(event: SessionEvent, presenters: Presenters): void {
+    const transcript = applyEvent(this.state.transcript, event, presenters)
+    if (transcript === this.state.transcript) return
+    this.set({ ...this.state, transcript })
+  }
+
+  /** @param status - the agent's coarse status. */
+  setStatus(status: UiState['status']): void {
+    this.set({ ...this.state, status })
+  }
+
+  /** @param dialog - appended to the FIFO queue. */
+  pushDialog(dialog: Dialog): void {
+    this.set({ ...this.state, dialogs: [...this.state.dialogs, dialog] })
+  }
+
+  /** @param id - the approval or question id to drop; unknown ids are a no-op. */
+  removeDialog(id: number): void {
+    const dialogs = this.state.dialogs.filter(dialog => dialogId(dialog) !== id)
+    if (dialogs.length === this.state.dialogs.length) return
+    this.set({ ...this.state, dialogs })
+  }
+
+  /** @param notice - one-line message above the prompt, or `undefined` to clear. */
+  setNotice(notice: string | undefined): void {
+    this.set({ ...this.state, notice })
+  }
+
+  /** Toggle Ctrl+O expansion of reasoning and long tool output. */
+  toggleExpanded(): void {
+    this.set({ ...this.state, expanded: !this.state.expanded })
+  }
+
+  /** @param commands - the current slash-command roster. */
+  setCommands(commands: readonly CommandDescriptor[]): void {
+    this.set({ ...this.state, commands })
+  }
+}
