@@ -1,0 +1,178 @@
+/** Pure fold of session events into the transcript state. */
+
+import type { SessionEvent } from '@deepseek-ai/dsh-session'
+import { describe, expect, it } from 'vitest'
+import { applyEvent, foldEvents, initialState } from '../src/model/transcript.ts'
+import type { Presenters } from '../src/model/transcript.ts'
+
+const noPresenters: Presenters = { call: () => undefined, result: () => undefined }
+
+let seq = 0
+
+/** Build one event with a fresh seq; fixtures carry only the fields the fold reads. */
+function ev(type: SessionEvent['type'], data: unknown): SessionEvent {
+  seq += 1
+  return { type, seq, time: 1_000 + seq, data } as SessionEvent
+}
+
+const user = (text: string): SessionEvent =>
+  ev('user/message', { id: `m${seq}`, role: 'user', content: [{ type: 'text', text }], source: { kind: 'user' } })
+
+const assistant = (text: string, extra: object = {}): SessionEvent =>
+  ev('assistant/message', {
+    turn: 1,
+    step: 1,
+    message: { id: 'a', role: 'assistant', content: [{ type: 'text', text }], source: { kind: 'model', provider: 'p', model: 'm' } },
+    ...extra,
+  })
+
+const toolResult = (callId: string, text: string, isError = false, meta?: unknown): SessionEvent =>
+  ev('tool/result', {
+    turn: 1,
+    step: 1,
+    message: {
+      id: 'r',
+      role: 'user',
+      content: [{ type: 'tool-result', toolCallId: callId, content: [{ type: 'text', text }], ...isError ? { isError: true } : {} }],
+      source: { kind: 'tool', callId },
+    },
+    ...meta === undefined ? {} : { meta },
+  })
+
+describe('transcript fold', () => {
+  it('returns the same reference for an event it ignores', () => {
+    const next = applyEvent(initialState, ev('request/header', {}), noPresenters)
+    expect(next).toBe(initialState)
+  })
+
+  it('opens and closes a turn around a user prompt and assistant reply', () => {
+    const s = foldEvents([
+      ev('turn/start', { turn: 1 }),
+      user('hi'),
+      assistant('hello', { usage: { inputTokens: 3, outputTokens: 2 } }),
+      ev('turn/end', { turn: 1, reason: { kind: 'completed' } }),
+    ], noPresenters)
+    expect(s.activeTurn).toBeUndefined()
+    expect(s.turnStartedAt).toBeUndefined()
+    expect(s.completed.map(i => i.kind)).toEqual(['user', 'assistant'])
+    expect(s.completed[0]).toMatchObject({ text: 'hi' })
+    expect(s.completed[1]).toMatchObject({ text: 'hello', reasoning: '', interrupted: false })
+    expect(s.usage).toEqual({ input: 3, output: 2 })
+  })
+
+  it('tracks the open turn and its start time', () => {
+    const start = ev('turn/start', { turn: 4 })
+    const s = applyEvent(initialState, start, noPresenters)
+    expect(s.activeTurn).toBe(4)
+    expect(s.turnStartedAt).toBe(start.time)
+  })
+
+  it('accumulates chunk deltas into the streaming buffer and drops it on assistant/message', () => {
+    let s = applyEvent(initialState, ev('turn/start', { turn: 1 }), noPresenters)
+    s = applyEvent(s, ev('assistant/chunk', { turn: 1, step: 1, chunk: { type: 'reasoning-delta', index: 0, text: 'think ' } }), noPresenters)
+    s = applyEvent(s, ev('assistant/chunk', { turn: 1, step: 1, chunk: { type: 'text-delta', index: 1, text: 'hel' } }), noPresenters)
+    s = applyEvent(s, ev('assistant/chunk', { turn: 1, step: 1, chunk: { type: 'text-delta', index: 1, text: 'lo' } }), noPresenters)
+    s = applyEvent(s, ev('assistant/chunk', { turn: 1, step: 1, chunk: { type: 'tool-call-delta', index: 2, id: 'c1', name: 'bash', argumentsDelta: '{' } }), noPresenters)
+    s = applyEvent(s, ev('assistant/chunk', { turn: 1, step: 1, chunk: { type: 'tool-call-delta', index: 2, id: 'c1', argumentsDelta: '}' } }), noPresenters)
+    const unchanged = applyEvent(s, ev('assistant/chunk', { turn: 1, step: 1, chunk: { type: 'usage', usage: { inputTokens: 1, outputTokens: 1 } } }), noPresenters)
+    expect(unchanged).toBe(s)
+    expect(s.streaming).toEqual({ text: 'hello', reasoning: 'think ', pendingToolNames: ['bash'] })
+    s = applyEvent(s, assistant('hello'), noPresenters)
+    expect(s.streaming).toBeUndefined()
+  })
+
+  it('does not duplicate a tool name announced twice while streaming', () => {
+    let s = applyEvent(initialState, ev('assistant/chunk', { turn: 1, step: 1, chunk: { type: 'tool-call-delta', index: 2, id: 'c1', name: 'bash', argumentsDelta: '' } }), noPresenters)
+    const again = applyEvent(s, ev('assistant/chunk', { turn: 1, step: 1, chunk: { type: 'tool-call-delta', index: 3, id: 'c2', name: 'bash', argumentsDelta: '' } }), noPresenters)
+    expect(again).toBe(s)
+    s = applyEvent(s, ev('tool/call', { turn: 1, step: 1, callId: 'c1', name: 'bash', arguments: '{}' }), noPresenters)
+    expect(s.streaming?.pendingToolNames).toEqual([])
+  })
+
+  it('pairs tool/call with tool/result through the presenters', () => {
+    const presenters: Presenters = {
+      call: (name, args) => ({ card: 'terminal', title: `${name}:${String((args as { cmd: string }).cmd)}` }),
+      result: (_name, _args, result) => ({
+        card: 'terminal',
+        output: result.content.map(b => (b.type === 'text' ? b.text : '')).join(''),
+        exitCode: result.meta === undefined ? 0 : 7,
+      }),
+    }
+    let s = applyEvent(initialState, ev('turn/start', { turn: 1 }), presenters)
+    s = applyEvent(s, ev('tool/call', { turn: 1, step: 1, callId: 'c1', name: 'bash', arguments: '{"cmd":"ls"}' }), presenters)
+    expect(s.pendingTools).toHaveLength(1)
+    expect(s.pendingTools[0]).toMatchObject({ name: 'bash', args: { cmd: 'ls' }, call: { card: 'terminal', title: 'bash:ls' } })
+    s = applyEvent(s, toolResult('c1', 'a.txt', false, { exit: 7 }), presenters)
+    expect(s.pendingTools).toHaveLength(0)
+    expect(s.completed[0]).toMatchObject({ kind: 'tool', result: { view: { output: 'a.txt', exitCode: 7 }, isError: false } })
+  })
+
+  it('keeps a tool card generic when its arguments do not parse or the presenter throws', () => {
+    const throwing: Presenters = { call: () => { throw new Error('bad') }, result: () => { throw new Error('bad') } }
+    let s = applyEvent(initialState, ev('tool/call', { turn: 1, step: 1, callId: 'c1', name: 'bash', arguments: '{not json' }), throwing)
+    expect(s.pendingTools[0]).toMatchObject({ args: undefined, rawArgs: '{not json' })
+    expect(s.pendingTools[0]?.call).toBeUndefined()
+    s = applyEvent(s, ev('tool/call', { turn: 1, step: 1, callId: 'c2', name: 'bash', arguments: '{}' }), throwing)
+    expect(s.pendingTools[1]?.call).toBeUndefined()
+    s = applyEvent(s, toolResult('c2', 'boom', true), throwing)
+    expect(s.completed[0]).toMatchObject({ callId: 'c2', result: { isError: true } })
+    expect(s.completed[0]).not.toHaveProperty('result.view')
+    s = applyEvent(s, toolResult('c1', 'x'), throwing)
+    expect(s.completed[1]).toMatchObject({ callId: 'c1', result: { isError: false } })
+  })
+
+  it('ignores a tool/result whose call was never seen', () => {
+    const s = applyEvent(initialState, toolResult('zz', 'orphan'), noPresenters)
+    expect(s).toBe(initialState)
+  })
+
+  it('renders turn ends as error or interrupted items', () => {
+    const err = foldEvents([
+      ev('turn/start', { turn: 1 }),
+      ev('turn/end', { turn: 1, reason: { kind: 'error', error: { code: 'E', message: 'boom' } } }),
+    ], noPresenters)
+    expect(err.completed[0]).toEqual({ kind: 'turn-error', seq: err.completed[0]!.seq, code: 'E', message: 'boom' })
+    const cancelled = foldEvents([
+      ev('turn/start', { turn: 2 }),
+      ev('turn/end', { turn: 2, reason: { kind: 'aborted', reason: { kind: 'user' } } }),
+    ], noPresenters)
+    expect(cancelled.completed[0]?.kind).toBe('interrupted')
+    const blocked = foldEvents([
+      ev('turn/start', { turn: 3 }),
+      ev('turn/end', { turn: 3, reason: { kind: 'blocked' } }),
+    ], noPresenters)
+    expect(blocked.completed).toEqual([])
+    expect(blocked.activeTurn).toBeUndefined()
+  })
+
+  it('folds non-user message sources into a context line and finalizes interrupted assistant text', () => {
+    const s = foldEvents([
+      ev('user/message', { id: 'i', role: 'user', content: [{ type: 'text', text: 'AGENTS.md says…' }], source: { kind: 'plugin', plugin: 'agent-instructions', form: 'instructions' } }),
+      ev('user/message', { id: 'n', role: 'user', content: [{ type: 'text', text: 'x' }], source: { kind: 'plugin', plugin: 'timer', form: 'notice', summary: 'cron fired' } }),
+      assistant('partial', { interrupted: true }),
+      ev('assistant/message', { turn: 1, step: 2, message: { id: 'b', role: 'assistant', content: [{ type: 'reasoning', text: 'why' }], source: { kind: 'model', provider: 'p', model: 'm' } } }),
+      ev('assistant/message', { turn: 1, step: 3, message: { id: 'c', role: 'assistant', content: [], source: { kind: 'model', provider: 'p', model: 'm' } } }),
+    ], noPresenters)
+    expect(s.completed[0]).toMatchObject({ kind: 'context', label: 'agent-instructions' })
+    expect(s.completed[1]).toMatchObject({ kind: 'context', label: 'cron fired' })
+    expect(s.completed[2]).toMatchObject({ kind: 'assistant', text: 'partial', interrupted: true })
+    expect(s.completed[3]).toMatchObject({ kind: 'assistant', text: '', reasoning: 'why' })
+    expect(s.completed).toHaveLength(4)
+  })
+
+  it('records commands and todos', () => {
+    const s = foldEvents([
+      ev('command/run', { commandId: 'k1', name: 'help', args: '', source: { kind: 'user' } }),
+      ev('command/run', { commandId: 'k2', name: 'clear', source: { kind: 'user' } }),
+      ev('command/done', { commandId: 'k1', kind: 'success', text: 'commands: …' }),
+      ev('command/done', { commandId: 'k2', kind: 'error' }),
+      ev('command/done', { commandId: 'k9', kind: 'error' }),
+      ev('todo/write', { todos: [{ content: 'x', status: 'pending' }] }),
+    ], noPresenters)
+    expect(s.completed[0]).toMatchObject({ kind: 'command', name: 'help', args: '', outcome: { kind: 'success', text: 'commands: …' } })
+    expect(s.completed[1]).toMatchObject({ kind: 'command', name: 'clear', outcome: { kind: 'error' } })
+    expect(s.completed[1]).not.toHaveProperty('args')
+    expect(s.completed).toHaveLength(2)
+    expect(s.todos).toEqual([{ content: 'x', status: 'pending' }])
+  })
+})
