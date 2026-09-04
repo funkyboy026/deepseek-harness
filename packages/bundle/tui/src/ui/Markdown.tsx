@@ -1,14 +1,16 @@
 /**
  * Ink rendering of {@link parseMarkdown} output in the Claude Code palette:
- * bold headings, `•` bullets, dimmed code frames, inline bold/code. Every
- * block renders as `Text` nodes so a wide-glyph `prefix` (the `⏺` bullet)
- * measures as part of its first line instead of a separate flex cell.
+ * bold headings, `•` bullets, dimmed code frames, inline bold/code, and
+ * `[label](url)` links folded to the label as an OSC 8 hyperlink. Every block
+ * renders as `Text` nodes so a wide-glyph `prefix` (the `⏺` bullet) measures as
+ * part of its first line instead of a separate flex cell.
  * @module @deepseek-ai/dsh-tui/src/ui/Markdown
  */
 
 // @jsxRuntime automatic
 import { Box, Text } from 'ink'
 import type { ReactElement } from 'react'
+import { hyperlink } from './hyperlink.ts'
 import { parseInline, parseMarkdown } from './markdown-blocks.ts'
 
 /**
@@ -20,7 +22,9 @@ export function Inline({ text }: { text: string }): ReactElement {
   return (
     <Text>
       {parseInline(text).map((span, index) => (
-        <Text key={index} bold={span.bold === true} {...span.code === true ? { color: 'cyan' } : {}}>{span.text}</Text>
+        span.link === undefined
+          ? <Text key={index} bold={span.bold === true} {...span.code === true ? { color: 'cyan' } : {}}>{span.text}</Text>
+          : <Text key={index} color="cyan" underline>{hyperlink(span.text, span.link)}</Text>
       ))}
     </Text>
   )

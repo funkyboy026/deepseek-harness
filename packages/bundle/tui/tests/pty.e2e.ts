@@ -128,9 +128,10 @@ describe.skipIf(process.platform === 'win32')('tui profile (real Loader tree in 
     const output = await runTuiPtySmoke()
     expect(output).toContain('> say hi')
     expect(output).toContain('⏺ Hello from mock')
-    expect(output).toContain('permissions: ask (shift+tab to cycle) · ')
-    // The status line wraps at the 100-column pty width, so match its facts separately.
-    expect(output).toMatch(/session-[0-9a-f-]+/)
+    expect(output).toContain('permissions: ask · shift+tab to cycle · ')
+    // The banner holds the run's fixed facts; the status line holds the moving ones.
+    expect(output).toContain('✻ dsh')
+    expect(output).toMatch(/session session-[0-9a-f-]+/)
     expect(output).toMatch(/↑\d+ ↓\d+/)
   }, LOADER_SMOKE_TEST_TIMEOUT_MS + 60_000)
 })

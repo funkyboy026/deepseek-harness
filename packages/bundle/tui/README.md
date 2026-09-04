@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`dsh-tui` opens an interactive terminal conversation with one dsh agent — no GUI, no server, no browser. Type `dsh --profile tui` and you get a Claude-Code-style REPL: streaming assistant text, `⏺`/`⎿` tool cards drawn from each tool's own presentation, a spinner with elapsed time, permission prompts, ask-user questions, slash commands, and `--resume` for a persisted session. Completed rows scroll into the terminal's history; only the live turn, dialogs, prompt, and status line redraw. The main boundaries: one agent per process, text input only, and a terminal on stdout.
+`dsh-tui` opens an interactive terminal conversation with one dsh agent — no GUI, no server, no browser. Type `dsh --profile tui` and you get a Claude-Code-style REPL: streaming assistant text, `⏺`/`⎿` tool cards drawn from each tool's own presentation, a spinner with elapsed time, permission prompts, ask-user questions, slash commands, and `--resume` for a persisted session. A run banner opens the scrollback, every row stands one blank line apart, and the prompt sits in its own frame. Completed rows scroll into the terminal's history; only the live turn, dialogs, prompt, and status line redraw. The main boundaries: one agent per process, text input only, and a terminal on stdout.
 
 ## Table of Contents
 
@@ -50,7 +50,7 @@ dsh --profile tui --resume session-abc --model deepseek/deepseek-chat
 | y / Enter, n / Esc | Allow once or reject a permission prompt |
 | ↑ / ↓, Space, `o`, Enter, Esc | Move, toggle (multi-select), type a custom answer, confirm, or skip in a question dialog |
 
-The status line shows the permission mode, model route, workspace, session id, and token counts. Under `bypass` it reads `⏵⏵ bypass permissions on` and every approval for this agent is allowed without a dialog; the audit events are still logged.
+The run banner above the first row carries the model route, workspace, and session id; the status line under the prompt frame shows the permission mode, its cycle hint, the model route, and token counts. Under `bypass` it reads `⏵⏵ bypass permissions on` and every approval for this agent is allowed without a dialog; the audit events are still logged.
 
 ### Settings
 
@@ -89,7 +89,7 @@ After the Loader settles, `tui-runner` resolves the model route (flag or `agentD
 
 ### Rendering
 
-Every block is a `Text` node so wide glyphs such as `⏺` measure as part of their line. Enter is `key.return`, a lone `\n`, or a chunk ending in a newline: Ink names a line feed `enter`, and a cooked-mode terminal or a paste delivers the line as one chunk.
+Every block is a `Text` node so wide glyphs such as `⏺` measure as part of their line. Enter is `key.return`, a lone `\n`, or a chunk ending in a newline: Ink names a line feed `enter`, and a cooked-mode terminal or a paste delivers the line as one chunk. Markdown `[label](url)` links and web-search sources print the label alone as an OSC 8 hyperlink, which Ink measures as zero width, so a long URL never widens a row. The editable line keeps its value and cursor in one text node: Ink 5 skips marking a text node dirty when React inserts it before an existing sibling, and the stale width wraps the line onto the frame around the prompt. While a turn streams, the live region shows only the trailing lines of the answer that fit, because Ink repaints the screen and reprints all of scrollback on any frame whose live region is as tall as the terminal; the settled turn reaches scrollback whole.
 
 ### Source map
 
@@ -105,6 +105,8 @@ Every block is a `Text` node so wide glyphs such as `⏺` measure as part of the
 | [`src/runner/keys.ts`](src/runner/keys.ts) | The global key table |
 | [`src/ui/App.tsx`](src/ui/App.tsx) | Static scrollback plus the live region |
 | [`src/ui/items/Item.tsx`](src/ui/items/Item.tsx) | Transcript rows: prompt, assistant text, tool cards, notices |
+| [`src/ui/hyperlink.ts`](src/ui/hyperlink.ts) | OSC 8 hyperlinks, folding a URL onto its label |
+| [`src/ui/live-budget.ts`](src/ui/live-budget.ts) | Streamed rows the live region can show without a screen repaint |
 | [`cordis.patch.yml`](cordis.patch.yml) | The terminal patch over `dsh-base` |
 | [`tests/pty.e2e.ts`](tests/pty.e2e.ts) | The real profile inside a pty over the mock LLM server (needs built `lib/`) |
 

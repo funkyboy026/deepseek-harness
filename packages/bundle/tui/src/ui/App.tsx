@@ -1,25 +1,28 @@
 /**
- * The Ink root: completed transcript rows go to terminal scrollback through
- * `<Static>`; the live region re-renders the streaming assistant text, pending
- * tool cards, spinner, todo list, the head dialog, the prompt, and the status
- * line from one external store.
+ * The Ink root: the run banner and completed transcript rows go to terminal
+ * scrollback through `<Static>`, one blank line apart; the live region
+ * re-renders the streaming assistant text, pending tool cards, spinner, todo
+ * list, the head dialog, the prompt, and the status line from one external
+ * store.
  * @module @deepseek-ai/dsh-tui/src/ui/App
  */
 
 // @jsxRuntime automatic
-import { Box, Static, Text, useInput } from 'ink'
+import { Box, Static, Text, useInput, useStdout } from 'ink'
 import { useRef, useState, useSyncExternalStore } from 'react'
 import type { ReactElement } from 'react'
 import type { TranscriptItem } from '../model/transcript.ts'
 import { handleKey } from '../runner/keys.ts'
 import type { TuiStore } from '../runner/store.ts'
 import { ApprovalDialog } from './ApprovalDialog.tsx'
+import { Banner } from './Banner.tsx'
 import { AssistantText } from './items/AssistantText.tsx'
 import { Item } from './items/Item.tsx'
 import { ToolCard } from './items/ToolCard.tsx'
 import { PromptInput } from './PromptInput.tsx'
 import { QuestionDialog } from './QuestionDialog.tsx'
 import { Spinner } from './Spinner.tsx'
+import { streamRowBudget } from './live-budget.ts'
 import { StatusLine } from './StatusLine.tsx'
 
 /** Props for {@link App}. */
@@ -37,6 +40,12 @@ export interface AppProps {
 
 const TODO_MARKS = { pending: '☐', in_progress: '◐', completed: '☑' } as const
 
+/** A scrollback row: the run banner ahead of the folded transcript. */
+type ScrollbackRow = { kind: 'banner'; seq: number } | TranscriptItem
+
+/** The banner row, hoisted so `<Static>` never sees a changed prefix. */
+const BANNER_ROW: ScrollbackRow = { kind: 'banner', seq: -1 }
+
 /**
  * @param props - the store and the runner's callbacks.
  * @returns the whole terminal UI.
@@ -44,6 +53,8 @@ const TODO_MARKS = { pending: '☐', in_progress: '◐', completed: '☑' } as c
 export function App(props: AppProps): ReactElement {
   const { store, model, cwd, sessionId, spinnerIntervalMs, reasoningPreviewLines, onSubmit, onCancel, onExit } = props
   const state = useSyncExternalStore(listener => store.subscribe(listener), () => store.getSnapshot())
+  // Node fills rows only for a TTY, which the TTY-shaped declared type does not say.
+  const { stdout }: { stdout: { rows?: number } } = useStdout()
   const [history, setHistory] = useState<readonly string[]>([])
   const armed = useRef(false)
   const { transcript, dialogs, expanded, commands, notice } = state
@@ -64,24 +75,60 @@ export function App(props: AppProps): ReactElement {
   const streaming = transcript.streaming
   const startedAt = transcript.turnStartedAt
   const verb = streaming !== undefined && streaming.text !== '' ? 'Working' : 'Thinking'
+  const announced = streaming?.pendingToolNames ?? []
+  const rows: ScrollbackRow[] = [BANNER_ROW, ...transcript.completed]
+  // Ink only repaints the screen once the live region is as tall as it, and it
+  // compares against the same absent height on a stream that reports none, so an
+  // unknown height needs no tail.
+  const terminalRows = stdout.rows
+  const streamRows = terminalRows === undefined
+    ? undefined
+    : streamRowBudget({
+      rows: terminalRows,
+      reasoningPreviewLines,
+      todos: transcript.todos.length,
+      pendingTools: transcript.pendingTools.length,
+      announced: announced.length,
+    })
 
   return (
     <Box flexDirection="column">
-      <Static items={transcript.completed as TranscriptItem[]}>
-        {item => <Item key={item.seq} item={item} expanded={expanded} previewLines={reasoningPreviewLines} />}
+      <Static items={rows}>
+        {row => (
+          <Box key={row.seq} flexDirection="column" marginTop={1}>
+            {row.kind === 'banner'
+              ? <Banner model={model} cwd={cwd} sessionId={sessionId} />
+              : <Item item={row} expanded={expanded} previewLines={reasoningPreviewLines} />}
+          </Box>
+        )}
       </Static>
       {streaming !== undefined && (streaming.text !== '' || streaming.reasoning !== '') && (
-        <AssistantText
-          text={streaming.text}
-          reasoning={streaming.reasoning}
-          interrupted={false}
-          expanded={expanded}
-          previewLines={reasoningPreviewLines}
-        />
+        <Box marginTop={1}>
+          <AssistantText
+            text={streaming.text}
+            reasoning={streaming.reasoning}
+            interrupted={false}
+            expanded={expanded}
+            previewLines={reasoningPreviewLines}
+            {...streamRows === undefined ? {} : { maxTextLines: streamRows }}
+          />
+        </Box>
       )}
-      {transcript.pendingTools.map(tool => <ToolCard key={tool.callId} item={tool} expanded={expanded} />)}
-      {streaming?.pendingToolNames.map(name => <Text key={name} dimColor>⏺ {name}…</Text>)}
-      {running && startedAt !== undefined && <Spinner intervalMs={spinnerIntervalMs} startedAt={startedAt} verb={verb} />}
+      {transcript.pendingTools.map(tool => (
+        <Box key={tool.callId} marginTop={1}>
+          <ToolCard item={tool} expanded={expanded} />
+        </Box>
+      ))}
+      {announced.length > 0 && (
+        <Box flexDirection="column" marginTop={1}>
+          {announced.map(name => <Text key={name} dimColor>⏺ {name}…</Text>)}
+        </Box>
+      )}
+      {running && startedAt !== undefined && (
+        <Box marginTop={1}>
+          <Spinner intervalMs={spinnerIntervalMs} startedAt={startedAt} verb={verb} />
+        </Box>
+      )}
       {transcript.todos.length > 0 && (
         <Box flexDirection="column" marginTop={1}>
           {transcript.todos.map((todo, index) => (
@@ -90,14 +137,18 @@ export function App(props: AppProps): ReactElement {
         </Box>
       )}
       {dialog?.kind === 'approval' && (
-        <ApprovalDialog
-          approval={dialog.approval}
-          tool={transcript.pendingTools.find(tool => tool.callId === dialog.approval.callId)}
-          onDecide={(outcome) => { dialog.approval.resolve(outcome) }}
-        />
+        <Box marginTop={1}>
+          <ApprovalDialog
+            approval={dialog.approval}
+            tool={transcript.pendingTools.find(tool => tool.callId === dialog.approval.callId)}
+            onDecide={(outcome) => { dialog.approval.resolve(outcome) }}
+          />
+        </Box>
       )}
       {dialog?.kind === 'question' && (
-        <QuestionDialog question={dialog.question} onAnswer={(answer) => { dialog.question.resolve(answer) }} />
+        <Box marginTop={1}>
+          <QuestionDialog question={dialog.question} onAnswer={(answer) => { dialog.question.resolve(answer) }} />
+        </Box>
       )}
       <Box marginTop={1} flexDirection="column">
         <PromptInput
@@ -111,8 +162,6 @@ export function App(props: AppProps): ReactElement {
         />
         <StatusLine
           model={model}
-          cwd={cwd}
-          sessionId={sessionId}
           usage={transcript.usage}
           notice={notice}
           permissionMode={state.permissionMode}

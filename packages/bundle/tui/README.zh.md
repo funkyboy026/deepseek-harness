@@ -9,7 +9,7 @@ kind: "package-bundle"
 
 ## 概述
 
-`dsh-tui` 与一个 dsh agent 打开交互式终端对话——没有 GUI、没有服务器、没有浏览器。输入 `dsh --profile tui` 就得到 Claude Code 风格的 REPL：流式助手文本、取自各工具自身展示的 `⏺`/`⎿` 工具卡片、带耗时的 spinner、权限提示、ask-user 提问、斜杠命令，以及用 `--resume` 继续持久化会话。已完成的行滚入终端历史；只有当前轮次、对话框、输入框和状态行会重绘。主要边界：每进程一个 agent、仅文本输入、stdout 必须是终端。
+`dsh-tui` 与一个 dsh agent 打开交互式终端对话——没有 GUI、没有服务器、没有浏览器。输入 `dsh --profile tui` 就得到 Claude Code 风格的 REPL：流式助手文本、取自各工具自身展示的 `⏺`/`⎿` 工具卡片、带耗时的 spinner、权限提示、ask-user 提问、斜杠命令，以及用 `--resume` 继续持久化会话。滚动历史以一段运行横幅开头，每一行之间空一行，输入框有自己的边框。已完成的行滚入终端历史；只有当前轮次、对话框、输入框和状态行会重绘。主要边界：每进程一个 agent、仅文本输入、stdout 必须是终端。
 
 ## 目录
 
@@ -50,7 +50,7 @@ dsh --profile tui --resume session-abc --model deepseek/deepseek-chat
 | y / Enter、n / Esc | 对权限提示允许一次或拒绝 |
 | ↑ / ↓、Space、`o`、Enter、Esc | 在提问对话框中移动、切换（多选）、输入自定义答案、确认或跳过 |
 
-状态行显示权限模式、模型路由、工作区、会话 id 和 token 计数。处于 `bypass` 时显示 `⏵⏵ bypass permissions on`，该 agent 的每次审批都不弹框直接放行；审计事件照常记录。
+首行之上的运行横幅承载模型路由、工作区和会话 id；输入框下方的状态行显示权限模式、它的切换提示、模型路由和 token 计数。处于 `bypass` 时显示 `⏵⏵ bypass permissions on`，该 agent 的每次审批都不弹框直接放行；审计事件照常记录。
 
 ### 设置
 
@@ -89,7 +89,7 @@ Loader 就绪后，`tui-runner` 解析模型路由（flag 或 `agentDefaultModel
 
 ### 渲染
 
-每个块都是 `Text` 节点，使 `⏺` 这类宽字形作为所在行的一部分参与测量。Enter 按 `key.return`、单独的 `\n` 或以换行结尾的输入块识别：Ink 把换行符命名为 `enter`，而 cooked 模式的终端或一次粘贴会把整行作为一个块送达。
+每个块都是 `Text` 节点，使 `⏺` 这类宽字形作为所在行的一部分参与测量。Enter 按 `key.return`、单独的 `\n` 或以换行结尾的输入块识别：Ink 把换行符命名为 `enter`，而 cooked 模式的终端或一次粘贴会把整行作为一个块送达。Markdown 的 `[label](url)` 链接和网页搜索来源只打印标签，并包在 OSC 8 超链接里，Ink 把该转义序列按零宽度测量，因此长 URL 不会撑宽某一行。可编辑行把值和光标放在同一个文本节点里：Ink 5 在 React 把文本节点插到已有兄弟节点之前时不会标脏，过期的宽度会把该行折到输入框边框上。一轮流式输出期间，实时区域只显示答案中放得下的末尾若干行，因为只要某一帧的实时区域和终端一样高，Ink 就会重刷整屏并重新打印全部滚动历史；该轮结束后完整内容原样落入滚动历史。
 
 ### 源码地图
 
@@ -105,6 +105,8 @@ Loader 就绪后，`tui-runner` 解析模型路由（flag 或 `agentDefaultModel
 | [`src/runner/keys.ts`](src/runner/keys.ts) | 全局按键表 |
 | [`src/ui/App.tsx`](src/ui/App.tsx) | Static 滚动历史加实时区域 |
 | [`src/ui/items/Item.tsx`](src/ui/items/Item.tsx) | transcript 行：prompt、助手文本、工具卡片、提示 |
+| [`src/ui/hyperlink.ts`](src/ui/hyperlink.ts) | OSC 8 超链接，把 URL 折叠到标签上 |
+| [`src/ui/live-budget.ts`](src/ui/live-budget.ts) | 实时区域在不触发整屏重刷的前提下能显示的流式行数 |
 | [`cordis.patch.yml`](cordis.patch.yml) | 叠加在 `dsh-base` 之上的终端 patch |
 | [`tests/pty.e2e.ts`](tests/pty.e2e.ts) | 在 pty 内对接 mock LLM 服务器运行真实 profile（需要已构建的 `lib/`） |
 

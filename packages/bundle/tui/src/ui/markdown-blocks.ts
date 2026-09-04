@@ -1,7 +1,7 @@
 /**
  * A deliberately small Markdown subset for terminal rendering: fenced code,
- * ATX headings, `-`/`*` bullets, blank lines, paragraphs; inline `**bold**` and
- * `` `code` ``. Everything else is literal text.
+ * ATX headings, `-`/`*` bullets, blank lines, paragraphs; inline `**bold**`,
+ * `` `code` ``, and `[label](url)` links. Everything else is literal text.
  * @module @deepseek-ai/dsh-tui/src/ui/markdown-blocks
  */
 
@@ -18,7 +18,12 @@ export interface Span {
   text: string
   bold?: true
   code?: true
+  /** Link target when the run came from `[label](url)`; `text` is the label. */
+  link?: string
 }
+
+/** An inline link whose label stops at `]` and whose target stops at `)` or whitespace. */
+const INLINE_LINK = /^\[(?<label>[^\]]*)\]\((?<url>[^\s)]+)\)/
 
 /**
  * Split markdown text into block elements.
@@ -89,6 +94,15 @@ export function parseInline(text: string): Span[] {
       flush()
       spans.push({ text: rest.slice(1, code), code: true })
       rest = rest.slice(code + 1)
+      continue
+    }
+    const link = rest.startsWith('[') ? INLINE_LINK.exec(rest) : null
+    const label = link?.groups?.label
+    const url = link?.groups?.url
+    if (link !== null && label !== undefined && url !== undefined) {
+      flush()
+      spans.push({ text: label === '' ? url : label, link: url })
+      rest = rest.slice(link[0].length)
       continue
     }
     plain += rest.charAt(0)

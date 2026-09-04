@@ -33,15 +33,14 @@ describe('<Spinner/>', () => {
 })
 
 describe('<StatusLine/>', () => {
-  it('prints route facts and an optional notice', () => {
-    const frame = render(<StatusLine model="deepseek/chat" cwd="/w" sessionId="session-1" usage={{ input: 12, output: 3 }} notice="careful" permissionMode="ask" />).lastFrame() ?? ''
+  it('prints the mode, its hint, the model, tokens, and an optional notice', () => {
+    const frame = render(<StatusLine model="deepseek/chat" usage={{ input: 12, output: 3 }} notice="careful" permissionMode="ask" />).lastFrame() ?? ''
     expect(frame).toContain('permissions: ask')
     expect(frame).toContain('deepseek/chat')
-    expect(frame).toContain('/w')
-    expect(frame).toContain('session-1')
+    expect(frame).toContain('shift+tab to cycle')
     expect(frame).toContain('↑12 ↓3')
     expect(frame).toContain('careful')
-    const bypass = render(<StatusLine model="m" cwd="/w" sessionId="s" usage={{ input: 0, output: 0 }} notice={undefined} permissionMode="bypass" />).lastFrame() ?? ''
+    const bypass = render(<StatusLine model="m" usage={{ input: 0, output: 0 }} notice={undefined} permissionMode="bypass" />).lastFrame() ?? ''
     expect(bypass).not.toContain('careful')
     expect(bypass).toContain('⏵⏵ bypass permissions on')
   })
