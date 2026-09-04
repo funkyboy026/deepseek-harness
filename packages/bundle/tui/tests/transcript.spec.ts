@@ -91,7 +91,7 @@ describe('transcript fold', () => {
 
   it('pairs tool/call with tool/result through the presenters', () => {
     const presenters: Presenters = {
-      call: (name, args) => ({ card: 'terminal', title: `${name}:${String((args as { cmd: string }).cmd)}` }),
+      call: (name, args) => ({ card: 'terminal', title: `${name}:${(args as { cmd: string }).cmd}` }),
       result: (_name, _args, result) => ({
         card: 'terminal',
         output: result.content.map(b => (b.type === 'text' ? b.text : '')).join(''),

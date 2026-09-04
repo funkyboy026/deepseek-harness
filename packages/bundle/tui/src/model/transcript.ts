@@ -6,8 +6,11 @@
  */
 
 import type { ContentBlock } from '@deepseek-ai/dsh-llm'
-import type { SessionEvent, TodoItem } from '@deepseek-ai/dsh-session'
+import type { SessionEvent } from '@deepseek-ai/dsh-session'
+import type { TodoItem } from '@deepseek-ai/dsh-tool-todo/types'
 import type { ToolCallView, ToolResult, ToolResultView } from '@deepseek-ai/dsh-tools'
+// Empty type imports carry the `command/*` SessionEventMap merge into this module's switch.
+import type {} from '@deepseek-ai/dsh-commands'
 
 /** A completed tool call's model-facing content plus the tool's optional result view. */
 export interface ToolOutcome {

@@ -2,7 +2,7 @@
 
 import { render } from 'ink-testing-library'
 import { describe, expect, it } from 'vitest'
-import { parseInline, parseMarkdown } from '../src/ui/markdown.ts'
+import { parseInline, parseMarkdown } from '../src/ui/markdown-blocks.ts'
 import { Markdown } from '../src/ui/Markdown.tsx'
 
 describe('parseMarkdown', () => {

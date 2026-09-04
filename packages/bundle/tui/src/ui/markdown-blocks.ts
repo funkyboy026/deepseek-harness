@@ -2,7 +2,7 @@
  * A deliberately small Markdown subset for terminal rendering: fenced code,
  * ATX headings, `-`/`*` bullets, blank lines, paragraphs; inline `**bold**` and
  * `` `code` ``. Everything else is literal text.
- * @module @deepseek-ai/dsh-tui/src/ui/markdown
+ * @module @deepseek-ai/dsh-tui/src/ui/markdown-blocks
  */
 
 /** One block-level element. */
@@ -89,7 +89,7 @@ export function parseInline(text: string): Span[] {
       rest = rest.slice(code + 1)
       continue
     }
-    plain += rest[0]
+    plain += rest.charAt(0)
     rest = rest.slice(1)
   }
   flush()
