@@ -1,0 +1,52 @@
+/** The UI store notifies only on real change and keeps dialogs FIFO. */
+
+import type { SessionEvent } from '@deepseek-ai/dsh-session'
+import { describe, expect, it, vi } from 'vitest'
+import { initialState } from '../src/model/transcript.ts'
+import { TuiStore } from '../src/runner/store.ts'
+
+const noPresenters = { call: () => undefined, result: () => undefined }
+
+describe('TuiStore', () => {
+  it('does not notify when the fold ignores an event', () => {
+    const store = new TuiStore(initialState)
+    const listener = vi.fn()
+    store.subscribe(listener)
+    store.applyEvent({ type: 'request/header', seq: 1, time: 1, data: {} } as unknown as SessionEvent, noPresenters)
+    expect(listener).not.toHaveBeenCalled()
+    store.applyEvent({ type: 'turn/start', seq: 2, time: 2, data: { turn: 1 } } as SessionEvent, noPresenters)
+    expect(listener).toHaveBeenCalledTimes(1)
+    expect(store.getSnapshot().transcript.activeTurn).toBe(1)
+  })
+
+  it('queues dialogs in order and removes by id', () => {
+    const store = new TuiStore(initialState)
+    const listener = vi.fn()
+    store.subscribe(listener)
+    store.pushDialog({ kind: 'approval', approval: { id: 1, toolName: 'bash', resolve: () => {} } })
+    store.pushDialog({ kind: 'question', question: { id: 2, questions: [], resolve: () => {} } })
+    expect(store.getSnapshot().dialogs.map(d => d.kind)).toEqual(['approval', 'question'])
+    store.removeDialog(1)
+    expect(store.getSnapshot().dialogs.map(d => d.kind)).toEqual(['question'])
+    const calls = listener.mock.calls.length
+    store.removeDialog(99)
+    expect(listener.mock.calls.length).toBe(calls)
+    expect(store.getSnapshot().dialogs).toHaveLength(1)
+  })
+
+  it('exposes status, notice, expansion, and commands', () => {
+    const store = new TuiStore(initialState)
+    const listener = vi.fn()
+    const unsubscribe = store.subscribe(listener)
+    store.setStatus('running')
+    store.setNotice('hi')
+    store.toggleExpanded()
+    store.setCommands([{ name: 'help', description: 'd' }])
+    expect(store.getSnapshot()).toMatchObject({ status: 'running', notice: 'hi', expanded: true, commands: [{ name: 'help' }] })
+    expect(listener).toHaveBeenCalledTimes(4)
+    unsubscribe()
+    store.setNotice(undefined)
+    expect(listener).toHaveBeenCalledTimes(4)
+    expect(store.getSnapshot().notice).toBeUndefined()
+  })
+})
