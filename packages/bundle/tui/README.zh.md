@@ -158,6 +158,8 @@ runner 不向请求前缀添加任何内容；它只是把用户消息送入组�
 <details>
 <summary>维护者的工作上下文——点击展开</summary>
 
+本目录下每个 `.tsx` 都在 import 之上带有 `// @jsxRuntime automatic`，并由 `verify-jsx-runtime-pragma` 守住：源码启动经 tsx 编译，而 tsx 只把一份按目录解析到的 tsconfig 的 `jsx` 应用于该 tsconfig 匹配到的文件，仓库根 solution 不匹配任何文件——缺少该 pragma 时，组件会编译成引用它们从未导入的 `React` 绑定。写在模块 JSDoc 内部的同名标记会被 esbuild 忽略。
+
 组件测试在 `render()` 之后必须先让出一次事件循环再写入 stdin：Ink 的 `useInput` 在 passive effect 中订阅。只伪造测试需要的定时器——React 的调度器在导入时已捕获真实的 `setImmediate`。pty 冒烟测试从 profile 目录用普通 Node 解析本 bundle，运行前先执行 `pnpm run build:lib:host`。
 
 </details>

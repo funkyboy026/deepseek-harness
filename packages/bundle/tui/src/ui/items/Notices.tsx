@@ -4,6 +4,7 @@
  * @module @deepseek-ai/dsh-tui/src/ui/items/Notices
  */
 
+// @jsxRuntime automatic
 import { Box, Text } from 'ink'
 import type { ReactElement } from 'react'
 import type { TranscriptItem } from '../../model/transcript.ts'

@@ -4,6 +4,7 @@
  * @module @deepseek-ai/dsh-tui/src/ui/PromptInput
  */
 
+// @jsxRuntime automatic
 import type { CommandDescriptor } from '@deepseek-ai/dsh-commands'
 import { Box, Text, useInput } from 'ink'
 import { useState } from 'react'

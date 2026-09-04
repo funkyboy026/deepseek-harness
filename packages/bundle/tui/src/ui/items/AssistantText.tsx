@@ -3,6 +3,7 @@
  * @module @deepseek-ai/dsh-tui/src/ui/items/AssistantText
  */
 
+// @jsxRuntime automatic
 import { Box, Text } from 'ink'
 import type { ReactElement } from 'react'
 import { Markdown } from '../Markdown.tsx'

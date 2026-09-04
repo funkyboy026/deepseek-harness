@@ -4,6 +4,7 @@
  * @module @deepseek-ai/dsh-tui/src/ui/Spinner
  */
 
+// @jsxRuntime automatic
 import { Text } from 'ink'
 import { useEffect, useState } from 'react'
 import type { ReactElement } from 'react'

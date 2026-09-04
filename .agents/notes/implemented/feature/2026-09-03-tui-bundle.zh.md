@@ -20,11 +20,11 @@ runner 在进程内驱动 Agent。它是本部署中该 agent 在两条人机交
 
 随部署变化的选择都是 `tui-runner` 的配置字段：`spinnerIntervalMs`、`reasoningPreviewLines` 和起始 `permissionMode`（`ask` 或 `bypass`，运行时用 Shift+Tab 循环）。非 TTY 的 stdout 在激活时被拒绝，并提示改用 `--profile headless`。
 
-该 bundle 是第一个含 `.tsx` 源码的 Host 包，因此 `tsconfig.host.json` 设置 `jsx: react-jsx` 并纳入本包的 `.tsx` 测试；否则聚合工程无法把 `.tsx` 导入映射到被引用工程的声明输出（TS6305）。markdown 解析模块命名为 `markdown-blocks.ts`，因为 `markdown.ts` 与同目录的 `Markdown.tsx` 在大小写不敏感的文件系统上冲突。
+该 bundle 是第一个含 `.tsx` 源码的 Host 包，因此 `tsconfig.host.json` 设置 `jsx: react-jsx` 并纳入本包的 `.tsx` 测试；否则聚合工程无法把 `.tsx` 导入映射到被引用工程的声明输出（TS6305）。该模式不会覆盖 `dsh` 源码启动：tsx 只从调用目录解析出一份 tsconfig，并且只把它的 `compilerOptions` 应用于该 tsconfig 匹配到的文件，而根 solution 不匹配任何文件，因此每个 `.tsx` 源文件都带有 `// @jsxRuntime automatic` pragma，使运行时不依赖解析到的 tsconfig。markdown 解析模块命名为 `markdown-blocks.ts`，因为 `markdown.ts` 与同目录的 `Markdown.tsx` 在大小写不敏感的文件系统上冲突。
 
 ## Testing
 
-包内测试覆盖折叠、presenter 绑定、store、按键表、输入路由，以及通过真实 `ApprovalService`、`UserQuestionService` 和 `AgentRegistry` 的两个应答者；组件测试使用 `ink-testing-library`，挂载后先让出一次事件循环，因为 `useInput` 在 passive effect 中订阅。`tests/pty.e2e.ts` 在 POSIX pty 内启动真实的 `dsh --profile tui` 树、对接无密钥的 mock LLM 服务器，提交一个 prompt，并期望出现助手行且 Ctrl+D 干净退出；它需要已构建的 `lib/` 产物，因为 Loader 从 profile 目录用普通 Node 解析导入 bundle 插件。
+包内测试覆盖折叠、presenter 绑定、store、按键表、输入路由，以及通过真实 `ApprovalService`、`UserQuestionService` 和 `AgentRegistry` 的两个应答者；组件测试使用 `ink-testing-library`，挂载后先让出一次事件循环，因为 `useInput` 在 passive effect 中订阅。`tests/pty.e2e.ts` 在 POSIX pty 内启动真实的 `dsh --profile tui` 树、对接无密钥的 mock LLM 服务器，提交一个 prompt，并期望出现助手行且 Ctrl+D 干净退出；它需要已构建的 `lib/` 产物，因为 Loader 从 profile 目录用普通 Node 解析导入 bundle 插件。该冒烟测试在普通 Node 下运行构建产物，观察不到源码启动的 JSX 模式；这一项由 `verify-jsx-runtime-pragma` 负责，缺少 pragma 行的 Host `.tsx` 会被拒绝。
 
 ## Related
 

@@ -4,6 +4,7 @@
  * @module @deepseek-ai/dsh-tui/src/ui/StatusLine
  */
 
+// @jsxRuntime automatic
 import { Box, Text } from 'ink'
 import type { ReactElement } from 'react'
 import type { PermissionMode } from '../runner/store.ts'

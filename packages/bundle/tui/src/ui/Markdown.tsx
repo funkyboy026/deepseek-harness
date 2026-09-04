@@ -6,6 +6,7 @@
  * @module @deepseek-ai/dsh-tui/src/ui/Markdown
  */
 
+// @jsxRuntime automatic
 import { Box, Text } from 'ink'
 import type { ReactElement } from 'react'
 import { parseInline, parseMarkdown } from './markdown-blocks.ts'
