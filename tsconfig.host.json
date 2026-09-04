@@ -5,7 +5,11 @@
   "extends": "./tsconfig.base.json",
   "compilerOptions": {
     "noEmit": true,
-    "rewriteRelativeImportExtensions": false
+    "rewriteRelativeImportExtensions": false,
+    // Host packages are plain TypeScript except the Ink terminal bundle, whose
+    // React components and their tests are .tsx; the aggregate needs the same
+    // JSX mode to map those imports onto the referenced project's declarations.
+    "jsx": "react-jsx"
   },
   "include": [
     "apps/web/tests/scaffold.ts",
@@ -97,6 +101,7 @@
     "apps/web/stress-tests/reasoning-chunks.stress.ts",
     "apps/cli/tests/**/*.ts",
     "packages/*/*/tests/**/*.ts",
+    "packages/bundle/tui/tests/**/*.tsx",
     "scripts/**/*.ts",
     "website/**/*.ts",
     "website/.vitepress/**/*.ts"

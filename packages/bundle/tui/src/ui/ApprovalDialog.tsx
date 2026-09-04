@@ -9,6 +9,7 @@ import { useRef } from 'react'
 import type { ReactElement } from 'react'
 import type { ToolItem } from '../model/transcript.ts'
 import type { PendingApproval } from '../runner/store.ts'
+import { isEnter } from './enter.ts'
 
 /** Props for {@link ApprovalDialog}. */
 export interface ApprovalDialogProps {
@@ -34,7 +35,7 @@ export function ApprovalDialog({ approval, tool, onDecide }: ApprovalDialogProps
   const decided = useRef(false)
   useInput((input, key) => {
     if (decided.current) return
-    if (input === 'y' || key.return) {
+    if (input === 'y' || isEnter(input, key)) {
       decided.current = true
       onDecide('allowed-once')
     } else if (input === 'n' || key.escape) {

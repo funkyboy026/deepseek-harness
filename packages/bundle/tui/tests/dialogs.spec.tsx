@@ -35,6 +35,7 @@ describe('<ApprovalDialog/>', () => {
   it.each([
     ['y', 'allowed-once'],
     ['\r', 'allowed-once'],
+    ['\n', 'allowed-once'],
     ['n', 'rejected'],
     ['\x1b', 'rejected'],
   ])('decides on %j', async (key, outcome) => {
@@ -75,7 +76,7 @@ describe('<QuestionDialog/>', () => {
     await tick()
     stdin.write('\x1b[B')
     await tick()
-    stdin.write('\r')
+    stdin.write('\n')
     await tick()
     expect(onAnswer).toHaveBeenCalledWith({ answers: [{ id: 'q1', selected: ['B'] }] })
   })
@@ -110,7 +111,7 @@ describe('<QuestionDialog/>', () => {
     single.stdin.write('c')
     await tick()
     expect(single.lastFrame()).toContain('ac')
-    single.stdin.write('\r')
+    single.stdin.write('\n')
     await tick()
     expect(single.onAnswer).toHaveBeenCalledWith({ answers: [{ id: 'q1', selected: [], custom: 'ac' }] })
     const multi = await mount([{ id: 'q2', question: 'Pick', options, multiSelect: true }])
