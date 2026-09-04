@@ -25,6 +25,7 @@ describe('transcript items', () => {
     expect(frame).toContain('[interrupted]')
     expect(show({ kind: 'assistant', seq: 1, text: 'x', reasoning: 'l1\nl2\nl3', interrupted: false }, true)).toContain('l3')
     expect(show({ kind: 'assistant', seq: 1, text: 'x', reasoning: '', interrupted: false })).not.toContain('Thinking')
+    expect(show({ kind: 'assistant', seq: 1, text: '', reasoning: 'l1\n\nl3', interrupted: false }, true)).toContain('l3')
   })
 
   it('pending and completed terminal tool', () => {
@@ -42,12 +43,18 @@ describe('transcript items', () => {
     const signalled: TranscriptItem = { ...pending, result: { content: [], isError: false, view: { card: 'terminal', title: 'killed', signal: 'SIGTERM' } } }
     expect(show(signalled)).toContain('SIGTERM')
     expect(show(signalled)).toContain('killed')
+    const clean: TranscriptItem = { ...pending, result: { content: [], isError: false, view: { card: 'terminal', output: 'a\n\nb\n', exitCode: 0 } } }
+    const cleanFrame = show(clean)
+    expect(cleanFrame).toContain('exit 0')
+    expect(cleanFrame).toContain('⎿  a')
+    expect(cleanFrame).toContain('     b')
   })
 
   it('diff tool', () => {
-    const diffs = [{ path: 'a.ts', oldText: 'old', newText: 'new' }, { path: 'b.ts', oldText: null, newText: 'fresh' }]
+    const diffs = [{ path: 'a.ts', oldText: 'same\nold', newText: 'same\nnew' }, { path: 'b.ts', oldText: null, newText: 'fresh' }]
     const item: TranscriptItem = { ...tool, name: 'edit', call: { card: 'diff', title: 'Edit a.ts', diffs }, result: { content: [], isError: false, view: { card: 'diff', diffs } } }
     const frame = show(item)
+    expect(frame).toContain(' same')
     expect(frame).toContain('-old')
     expect(frame).toContain('+new')
     expect(frame).toContain('+fresh')
@@ -63,6 +70,7 @@ describe('transcript items', () => {
     expect(show({ ...tool, result: { content: [], isError: false, view: { card: 'web', kind: 'fetch', url: 'https://z', statusCode: 200, truncated: false } } })).toContain('200')
     expect(show({ ...tool, result: { content: [{ type: 'text', text: 'raw' }], isError: false } })).toContain('raw')
     expect(show({ ...tool, result: { content: [{ type: 'text', text: 'raw' }], isError: false, view: { card: 'generic', title: 'Done', content: [{ type: 'text', text: 'pretty' }] } } })).toContain('pretty')
+    expect(show({ ...tool, result: { content: [{ type: 'text', text: 'raw' }], isError: false, view: { card: 'generic', title: 'Done' } } })).toContain('raw')
     expect(show({ ...tool, result: { content: [{ type: 'text', text: 'bad' }], isError: true } })).toContain('Error')
     expect(show({ ...tool, args: undefined, rawArgs: '{oops' })).toContain('tool')
   })
@@ -73,6 +81,7 @@ describe('transcript items', () => {
     expect(show({ kind: 'context', seq: 1, label: 'inject' })).toContain('context: inject')
     expect(show({ kind: 'command', seq: 1, name: 'help', args: ' x', outcome: { kind: 'error', text: 'no' } })).toContain('/help x')
     expect(show({ kind: 'command', seq: 1, name: 'help' })).toContain('/help')
+    expect(show({ kind: 'command', seq: 1, name: 'help', outcome: { kind: 'success', text: 'ok' } })).toContain('⎿  ok')
   })
 
   it('unifiedLines', () => {

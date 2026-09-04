@@ -32,9 +32,13 @@ export type Dialog =
   | { kind: 'approval'; approval: PendingApproval }
   | { kind: 'question'; question: PendingQuestion }
 
+/** How the terminal answers permission asks: prompt the human, or allow every ask without a dialog. */
+export type PermissionMode = 'ask' | 'bypass'
+
 /** Everything the Ink tree renders. */
 export interface UiState {
   transcript: TranscriptState
+  permissionMode: PermissionMode
   dialogs: readonly Dialog[]
   status: 'idle' | 'running'
   notice: string | undefined
@@ -53,9 +57,10 @@ export class TuiStore {
 
   /**
    * @param initial - the transcript folded before the first render (empty or the resumed log).
+   * @param permissionMode - the deployment's starting permission mode.
    */
-  constructor(initial: TranscriptState) {
-    this.state = { transcript: initial, dialogs: [], status: 'idle', notice: undefined, expanded: false, commands: [] }
+  constructor(initial: TranscriptState, permissionMode: PermissionMode = 'ask') {
+    this.state = { transcript: initial, permissionMode, dialogs: [], status: 'idle', notice: undefined, expanded: false, commands: [] }
   }
 
   /** @returns the current immutable state. */
@@ -108,6 +113,11 @@ export class TuiStore {
   /** @param notice - one-line message above the prompt, or `undefined` to clear. */
   setNotice(notice: string | undefined): void {
     this.set({ ...this.state, notice })
+  }
+
+  /** @param permissionMode - the mode Shift+Tab cycled to. */
+  setPermissionMode(permissionMode: PermissionMode): void {
+    this.set({ ...this.state, permissionMode })
   }
 
   /** Toggle Ctrl+O expansion of reasoning and long tool output. */

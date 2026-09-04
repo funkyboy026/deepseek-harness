@@ -60,9 +60,8 @@ export function PromptInput({ onSubmit, disabled, commands, history }: PromptInp
     setValue(current => current + input)
   }, { isActive: !disabled })
 
-  const hints = value.startsWith('/')
-    ? commands.filter(command => command.name.startsWith(value.slice(1).split(' ')[0] ?? '')).slice(0, MAX_HINTS)
-    : []
+  const typedName = value.slice(1).replace(/\s[\s\S]*$/, '')
+  const hints = value.startsWith('/') ? commands.filter(command => command.name.startsWith(typedName)).slice(0, MAX_HINTS) : []
 
   return (
     <Box flexDirection="column">

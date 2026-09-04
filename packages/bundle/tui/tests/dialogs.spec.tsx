@@ -23,6 +23,9 @@ describe('<ApprovalDialog/>', () => {
     expect(frame).toContain('rm -rf build')
     const diffFrame = render(<ApprovalDialog approval={{ id: 1, toolName: 'edit', resolve: () => {} }} tool={{ ...tool, call: { card: 'diff', title: 'Edit a.ts', diffs: [{ path: 'a.ts', oldText: 'o', newText: 'n' }] } }} onDecide={() => {}} />).lastFrame() ?? ''
     expect(diffFrame).toContain('a.ts')
+    const noCwd = render(<ApprovalDialog approval={{ id: 1, toolName: 'bash', resolve: () => {} }} tool={{ ...tool, call: { card: 'terminal', title: 'ls' } }} onDecide={() => {}} />).lastFrame() ?? ''
+    expect(noCwd).toContain('$ ls')
+    expect(noCwd).not.toContain('in /')
     const generic = render(<ApprovalDialog approval={{ id: 1, toolName: 'x', resolve: () => {} }} tool={{ ...tool, call: { card: 'generic', title: 'Generic call' } }} onDecide={() => {}} />).lastFrame() ?? ''
     expect(generic).toContain('Generic call')
     const bare = render(<ApprovalDialog approval={{ id: 1, toolName: 'x', resolve: () => {} }} tool={undefined} onDecide={() => {}} />).lastFrame() ?? ''
@@ -96,6 +99,8 @@ describe('<QuestionDialog/>', () => {
     const single = await mount([{ id: 'q1', question: 'Pick', options }])
     single.stdin.write('o')
     await tick()
+    single.stdin.write('\x1b[A')
+    await tick()
     single.stdin.write('a')
     await tick()
     single.stdin.write('b')
@@ -132,6 +137,14 @@ describe('<QuestionDialog/>', () => {
     empty.stdin.write('\r')
     await tick()
     expect(empty.onAnswer).toHaveBeenCalledWith({ answers: [{ id: 'q3', selected: [] }] })
+  })
+
+  it('renders nothing and ignores keys for an empty batch', async () => {
+    const { stdin, lastFrame, onAnswer } = await mount([])
+    stdin.write('\r')
+    await tick()
+    expect(onAnswer).not.toHaveBeenCalled()
+    expect(lastFrame()).toBe('')
   })
 
   it('renders a plan-review detail and walks several questions', async () => {
