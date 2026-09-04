@@ -3,6 +3,7 @@
  * @module @deepseek-ai/dsh-tui/src/ui/items/Item
  */
 
+// @jsxRuntime automatic
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import type { ReactElement } from 'react'
 import type { TranscriptItem } from '../../model/transcript.ts'

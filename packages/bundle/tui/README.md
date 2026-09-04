@@ -158,6 +158,8 @@ These limits say when the terminal does not fit. They are current package constr
 <details>
 <summary>Working context for maintainers — click to expand</summary>
 
+Every `.tsx` here carries `// @jsxRuntime automatic` above its imports, and `verify-jsx-runtime-pragma` keeps it that way: the source launch compiles through tsx, which applies one directory-resolved tsconfig's `jsx` only to the files that tsconfig matches, and the repository root solution matches none — without the pragma the components compile against a `React` binding they never import. esbuild ignores the same tag inside the module JSDoc.
+
 Component tests must yield once after `render()` before writing to stdin: Ink's `useInput` subscribes in a passive effect. Fake only the timers a test needs — React's scheduler captured the real `setImmediate` at import. The pty smoke resolves the bundle from the profile directory with plain Node, so run `pnpm run build:lib:host` before it.
 
 </details>

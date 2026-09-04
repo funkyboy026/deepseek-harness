@@ -6,6 +6,7 @@
  * @module @deepseek-ai/dsh-tui/src/ui/App
  */
 
+// @jsxRuntime automatic
 import { Box, Static, Text, useInput } from 'ink'
 import { useRef, useState, useSyncExternalStore } from 'react'
 import type { ReactElement } from 'react'

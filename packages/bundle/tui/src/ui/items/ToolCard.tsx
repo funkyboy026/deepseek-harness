@@ -6,6 +6,7 @@
  * @module @deepseek-ai/dsh-tui/src/ui/items/ToolCard
  */
 
+// @jsxRuntime automatic
 import type { ContentBlock } from '@deepseek-ai/dsh-llm'
 import type { FileDiff, ToolCallView, ToolResultView } from '@deepseek-ai/dsh-tools'
 import { assertNever } from '@deepseek-ai/dsh-util-values'

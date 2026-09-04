@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/implemented/feature/2026-09-03-tui-bundle.md
-2026-09-03-tui-bundle.md: 591daeccace1022cba97b3437e09514445334f14
-2026-09-03-tui-bundle.zh.md: e655f7bbefae2593fe8bee369b6bc14143a242c7
+2026-09-03-tui-bundle.md: 6bb2831f09d513cc1284c691e70f100865e23c3f
+2026-09-03-tui-bundle.zh.md: c513264ce4eef5d518fd3f8b5099460ef859e07e

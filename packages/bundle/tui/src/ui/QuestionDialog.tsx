@@ -4,6 +4,7 @@
  * @module @deepseek-ai/dsh-tui/src/ui/QuestionDialog
  */
 
+// @jsxRuntime automatic
 import type { AskUserQuestionAnswer, AskUserQuestionAnswerItem, AskUserQuestionItem } from '@deepseek-ai/dsh-user-questions'
 import { Box, Text, useInput } from 'ink'
 import { useState } from 'react'

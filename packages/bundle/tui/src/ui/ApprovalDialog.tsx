@@ -4,6 +4,7 @@
  * @module @deepseek-ai/dsh-tui/src/ui/ApprovalDialog
  */
 
+// @jsxRuntime automatic
 import { Box, Text, useInput } from 'ink'
 import { useRef } from 'react'
 import type { ReactElement } from 'react'
