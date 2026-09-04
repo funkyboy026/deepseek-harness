@@ -3,27 +3,161 @@ description: "dsh 的交互式终端模式：基于 Ink 的 REPL，在进程内 
 kind: "package-bundle"
 ---
 
-# `@deepseek-ai/dsh-tui`
+# @deepseek-ai/dsh-tui
 
 [English](README.md) | 中文
 
-dsh 终端 bundle。[`cordis.patch.yml`](cordis.patch.yml) 直接骑在 [`dsh-base`](../base/README.md) 之上：提供编码 persona、关闭 HMR、把 Code Mode 的 worker 作为核心执行能力挂载，并插入本包的 `tui-startup` 插件（[`src/startup.ts`](src/startup.ts)，把 `--resume`、`--model` 和可选的初始 prompt 解析为 `tuiStartup` 服务）与 `tui-runner` 插件（配置 `{resume, model, prompt, spinnerIntervalMs, reasoningPreviewLines}`，从该服务解析）。它不挂载 Host、HTTP 服务器、Web 运行时或浏览器插件。
+## 概述
 
-Loader 就绪后，runner 通过 `ctx.agents` 创建一个新的持久化 Agent（或用 `--resume <id>` 恢复），订阅其 `session/event` 事件流，把每个事件折叠进不可变的 transcript（[`src/model/transcript.ts`](src/model/transcript.ts)），并用 Ink 渲染：已完成的条目经 `<Static>` 落入终端滚动历史，而流式的助手文本、待完成的工具卡片、spinner、对话框、输入框和状态行实时重绘。工具卡片来自各工具自己的 `presentCall`/`presentResult`（`ctx.tools.get(name, agent)`），因此终端显示的 generic/terminal/diff/search/read/web 视图与 Web UI 一致。
+`dsh-tui` 与一个 dsh agent 打开交互式终端对话——没有 GUI、没有服务器、没有浏览器。输入 `dsh --profile tui` 就得到 Claude Code 风格的 REPL：流式助手文本、取自各工具自身展示的 `⏺`/`⎿` 工具卡片、带耗时的 spinner、权限提示、ask-user 提问、斜杠命令，以及用 `--resume` 继续持久化会话。已完成的行滚入终端历史；只有当前轮次、对话框、输入框和状态行会重绘。主要边界：每进程一个 agent、仅文本输入、stdout 必须是终端。
 
-runner 是本部署中该 agent 的终端 `approval/request` 与 `user-questions/request` 应答者：权限提示（`y`/Enter 允许一次，`n`/Esc 拒绝）与提问对话框（↑/↓ 选择，Space 切换多选，`o` 输入自定义答案；`plan-review` 意图会先渲染计划）。斜杠命令交给 `ctx.commands.execute`；未知命令在本地拒绝，永不送达模型。Esc 或 Ctrl+C 取消运行中的轮次；空闲时连按两次 Ctrl+C 或 Ctrl+D 通过启动器的 `ctx.appExit`（[`dsh-cmdline`](../../boot/cmdline/README.md)）以 0 退出；启动失败向 stderr 打印一行 `dsh: …` 并以 1 退出。Ctrl+O 展开推理内容和过长的工具输出。Shift+Tab 在权限模式 `ask`（每次审批都弹框）与 `bypass`（不弹框、全部放行，状态行显示 `⏵⏵ bypass permissions on`）之间循环；配置字段 `permissionMode` 决定起始模式。
+## 目录
 
-## Model Experience
+- [使用本包](#use-this-package)
+- [理解实现](#understand-the-implementation)
+- [进一步探索](#further-exploration)
+- [模型体验](#model-experience)
+- [已知限制与延期工作](#known-limitations-and-deferred-work)
+- [开发备注](#dev-note)
 
-无；runner 把 prompt 作为普通用户消息提交，提示词与工具属于 base 与 tui bundle 的各行。
+-----
 
-#### KV Cache effect
+<a id="use-this-package"></a>
+## 使用本包
 
-无；runner 不向请求前缀添加任何内容。
+打开一段对话，可选地带上第一个 prompt 或要继续的会话。
 
-## Known Limitations and Deferred Work
+### 打开终端
 
-- **每进程一个 agent** —— 没有会话选择器或多 agent 标签页；`--resume` 需要精确的会话 id。
-- **仅文本输入** —— 不支持图片附件、鼠标，也没有 Ink 默认之外的粘贴处理。
-- **`ctx.appExit` 由启动器持有** —— 在 `dsh` 启动器之外启动 tui profile 会在激活时立即失败。
-- **拒绝非 TTY 的 stdout** —— 管道用法请使用 `dsh --profile headless`。
+```sh
+dsh --profile tui
+dsh --profile tui "explain this repository"
+dsh --profile tui --resume session-abc --model deepseek/deepseek-chat
+```
+
+`--resume <session-id>` 继续一个持久化会话，并在第一个 prompt 之前把完整日志折叠进 transcript；`--model <provider/model>` 覆盖部署默认模型，未知 provider 会立即报错。`dsh --profile tui --help` 打印命令帮助后退出，不打开任何东西。非 TTY 的 stdout 会被拒绝并提示改用 `--profile headless`。
+
+### 按键
+
+| 按键 | 效果 |
+|---|---|
+| Enter | 提交当前行：已知的 `/command` 经命令注册表执行；其余内容交给 agent（空闲时排队，轮次运行中则作为 steering） |
+| ↑ / ↓ | 回溯之前的 prompt |
+| Esc 或 Ctrl+C | 中断运行中的轮次 |
+| 空闲时连按两次 Ctrl+C、Ctrl+D | 退出（先 flush 会话） |
+| Ctrl+O | 展开推理内容和过长的工具输出 |
+| Shift+Tab | 在权限模式 `ask` 与 `bypass` 之间循环 |
+| y / Enter、n / Esc | 对权限提示允许一次或拒绝 |
+| ↑ / ↓、Space、`o`、Enter、Esc | 在提问对话框中移动、切换（多选）、输入自定义答案、确认或跳过 |
+
+状态行显示权限模式、模型路由、工作区、会话 id 和 token 计数。处于 `bypass` 时显示 `⏵⏵ bypass permissions on`，该 agent 的每次审批都不弹框直接放行；审计事件照常记录。
+
+### 设置
+
+| 字段 | 默认值 | 含义 |
+|---|---|---|
+| `resume` | 无 | 要继续的会话 id，而非新建会话 |
+| `model` | 无 | 覆盖部署默认的 `provider/model` 路由 |
+| `prompt` | 无 | 第一个 prompt，在 agent 空闲后提交 |
+| `spinnerIntervalMs` | `80` | spinner 帧周期 |
+| `reasoningPreviewLines` | `3` | 折叠时显示的推理行数 |
+| `permissionMode` | `ask` | 起始模式；Shift+Tab 循环切换 |
+
+bundle patch 从 `tuiStartup` 提供者填充前三个字段。生成的[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-tui)是每个可接受字段及其 JSDoc 的完整来源。
+
+-----
+
+<a id="understand-the-implementation"></a>
+## 理解实现
+
+<details>
+<summary>实现细节——点击展开</summary>
+
+runner 在进程内驱动一个 Agent 并渲染其持久化会话事件流；它不新增任何核心 seam。
+
+### 运行流程
+
+Loader 就绪后，`tui-runner` 解析模型路由（flag 或 `agentDefaultModel`），通过 `ctx.agents` 创建一个新的持久化 Agent 或恢复 `--resume` 指定的会话，把工具 presenter 绑定到该 agent 的 scope，并把 `agent.session.snapshotEvents()` 折叠为初始 transcript。`session/event` 监听器把之后的每个事件应用到 store，并把 `turn/start`/`turn/end` 映射为运行状态；`commands/change` 刷新斜杠命令列表。Ink 在 store 之上渲染 `<App/>`；退出时 flush 会话、卸载、释放 agent handle，并调用 `ctx.appExit(0)`。
+
+### transcript 折叠
+
+[`src/model/transcript.ts`](src/model/transcript.ts) 是对 `SessionEventMap` 的纯 reducer。`assistant/chunk` 增量累积到流式缓冲区，由 `assistant/message` 定稿；`tool/call` 打开一张待完成卡片，其 `presentCall` 视图来自 `ctx.tools.get(name, agent)`，配对的 `tool/result` 经 `presentResult` 完成它；`turn/end` 渲染错误或中断行；来自非用户来源的 `user/message` 变为一条暗色上下文标记；`command/run`/`command/done` 回显斜杠命令；`todo/write` 替换 todo 列表。折叠不读取的事件返回同一个 state 引用，store 的订阅者因此跳过它们。
+
+### 交互
+
+[`src/runner/interaction.ts`](src/runner/interaction.ts) 注册一个 `approval/request` 和一个 `user-questions/request` waterfall 监听器。其他 agent 的请求用 `next()` 交给下游；本 runner 自己的请求变成 store 上的 FIFO 对话框，abort 时撤回（`cancelled` / `ASK_ABORTED`），插件卸载时全部按取消结算。处于 `bypass` 时审批监听器不弹框直接回答 `allowed-once`。
+
+### 渲染
+
+每个块都是 `Text` 节点，使 `⏺` 这类宽字形作为所在行的一部分参与测量。Enter 按 `key.return`、单独的 `\n` 或以换行结尾的输入块识别：Ink 把换行符命名为 `enter`，而 cooked 模式的终端或一次粘贴会把整行作为一个块送达。
+
+### 源码地图
+
+| 文件 | 职责 |
+|---|---|
+| [`src/index.ts`](src/index.ts) | `tui-runner` 插件：agent 创建/恢复、事件流接线、Ink 挂载、退出 |
+| [`src/startup.ts`](src/startup.ts) | `tui-startup` 提供者：`--resume`、`--model`、prompt 位置参数、`--help` |
+| [`src/model/transcript.ts`](src/model/transcript.ts) | 会话事件到 transcript 行的纯折叠 |
+| [`src/model/tool-view.ts`](src/model/tool-view.ts) | presenter 与 agent 作用域工具视图的绑定 |
+| [`src/runner/store.ts`](src/runner/store.ts) | 外部 UI store（`useSyncExternalStore`） |
+| [`src/runner/interaction.ts`](src/runner/interaction.ts) | 审批与提问应答者 |
+| [`src/runner/input.ts`](src/runner/input.ts) | 输入行路由：命令与 agent 消息 |
+| [`src/runner/keys.ts`](src/runner/keys.ts) | 全局按键表 |
+| [`src/ui/App.tsx`](src/ui/App.tsx) | Static 滚动历史加实时区域 |
+| [`src/ui/items/Item.tsx`](src/ui/items/Item.tsx) | transcript 行：prompt、助手文本、工具卡片、提示 |
+| [`cordis.patch.yml`](cordis.patch.yml) | 叠加在 `dsh-base` 之上的终端 patch |
+| [`tests/pty.e2e.ts`](tests/pty.e2e.ts) | 在 pty 内对接 mock LLM 服务器运行真实 profile（需要已构建的 `lib/`） |
+
+### 不变式归属
+
+未发布不变式伴随包：runner 的可观察契约是进程级的（终端显示的内容、退出码），由 pty 冒烟测试持有；插件不在树内注册任何需要审计的内容。
+
+</details>
+
+-----
+
+<a id="further-exploration"></a>
+## 进一步探索
+
+想深入共享核心、同级界面和终端所应答的 seam 时，阅读这些页面。
+
+- [Bundle 包地图](../README.zh.md)——建立在同一核心上的各个界面。
+- [dsh-base](../base/README.zh.md)——终端所运行的共享核心。
+- [dsh-headless](../headless/README.zh.md)——用于脚本化运行的一次性同级。
+- [dsh-user-approval](../../interaction/user-approval/README.zh.md) 与 [dsh-user-questions](../../interaction/user-questions/README.zh.md)——对话框所应答的 waterfall。
+- [dsh-cmdline](../../boot/cmdline/README.zh.md)——启动器如何把命令行交给 app。
+- [生成的配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-tui)——每个可接受的配置字段及其源声明。
+
+-----
+
+<a id="model-experience"></a>
+## 模型体验
+
+无；runner 把 prompt 作为普通用户消息提交，提示词与工具由组合后的 base 与 tui 各行持有。
+
+#### KV Cache 影响
+
+runner 不向请求前缀添加任何内容；它只是把用户消息送入组合后的树。
+
+## 已知限制与延期工作
+
+<a id="known-limitations-and-deferred-work"></a>
+
+这些限制说明终端何时不适用。它们是当前的包约束，不是待办清单。
+
+- **每进程一个 agent**——没有会话选择器或多 agent 标签页；`--resume` 需要精确的会话 id。
+- **仅文本输入**——不支持图片附件、鼠标；粘贴处理仅限把粘贴内容中的换行折成空格。
+- **审批仅一次性放行**——审批 seam 没有 `allow-always`；`bypass` 模式是停止提示的唯一方式。
+- **滚动历史中的行不再变化**——Ctrl+O 只作用于实时区域和切换之后渲染的行。
+- **通过 `dsh` 启动器运行**——以其他方式启动该 profile 会在激活时失败，因为只有启动器提供退出请求。
+- **需要终端**——管道输出会被拒绝；请使用 `--profile headless`。
+
+<a id="dev-note"></a>
+### 开发备注
+
+<details>
+<summary>维护者的工作上下文——点击展开</summary>
+
+组件测试在 `render()` 之后必须先让出一次事件循环再写入 stdin：Ink 的 `useInput` 在 passive effect 中订阅。只伪造测试需要的定时器——React 的调度器在导入时已捕获真实的 `setImmediate`。pty 冒烟测试从 profile 目录用普通 Node 解析本 bundle，运行前先执行 `pnpm run build:lib:host`。
+
+</details>

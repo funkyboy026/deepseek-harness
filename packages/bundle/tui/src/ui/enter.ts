@@ -8,6 +8,7 @@
 import type { Key } from 'ink'
 
 /**
+ * Decide whether a key press is Enter.
  * @param input - Ink's `input` string for the key press.
  * @param key - Ink's key flags.
  * @returns whether the press ends a line.

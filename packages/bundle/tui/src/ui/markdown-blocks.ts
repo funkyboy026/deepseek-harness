@@ -21,6 +21,7 @@ export interface Span {
 }
 
 /**
+ * Split markdown text into block elements.
  * @param source - markdown text.
  * @returns block elements in order; an unterminated fence runs to the end.
  */
@@ -62,6 +63,7 @@ export function parseMarkdown(source: string): MdBlock[] {
 }
 
 /**
+ * Split one line into styled spans.
  * @param text - one line of inline markdown.
  * @returns styled spans; unclosed markers stay literal.
  */

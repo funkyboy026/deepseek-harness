@@ -63,12 +63,16 @@ export class TuiStore {
     this.state = { transcript: initial, permissionMode, dialogs: [], status: 'idle', notice: undefined, expanded: false, commands: [] }
   }
 
-  /** @returns the current immutable state. */
+  /**
+   * Read the current state; `useSyncExternalStore` calls this on every render.
+   * @returns the current immutable state.
+   */
   getSnapshot(): UiState {
     return this.state
   }
 
   /**
+   * Register a change listener.
    * @param listener - called after every change.
    * @returns the unsubscribe function.
    */
@@ -93,29 +97,44 @@ export class TuiStore {
     this.set({ ...this.state, transcript })
   }
 
-  /** @param status - the agent's coarse status. */
+  /**
+   * Mirror the agent's running state for the spinner and key table.
+   * @param status - the agent's coarse status.
+   */
   setStatus(status: UiState['status']): void {
     this.set({ ...this.state, status })
   }
 
-  /** @param dialog - appended to the FIFO queue. */
+  /**
+   * Queue a dialog; the head of the queue is the one shown.
+   * @param dialog - appended to the FIFO queue.
+   */
   pushDialog(dialog: Dialog): void {
     this.set({ ...this.state, dialogs: [...this.state.dialogs, dialog] })
   }
 
-  /** @param id - the approval or question id to drop; unknown ids are a no-op. */
+  /**
+   * Drop a settled or withdrawn dialog.
+   * @param id - the approval or question id to drop; unknown ids are a no-op.
+   */
   removeDialog(id: number): void {
     const dialogs = this.state.dialogs.filter(dialog => dialogId(dialog) !== id)
     if (dialogs.length === this.state.dialogs.length) return
     this.set({ ...this.state, dialogs })
   }
 
-  /** @param notice - one-line message above the prompt, or `undefined` to clear. */
+  /**
+   * Show or clear the notice above the prompt.
+   * @param notice - one-line message above the prompt, or `undefined` to clear.
+   */
   setNotice(notice: string | undefined): void {
     this.set({ ...this.state, notice })
   }
 
-  /** @param permissionMode - the mode Shift+Tab cycled to. */
+  /**
+   * Switch how approvals are answered.
+   * @param permissionMode - the mode Shift+Tab cycled to.
+   */
   setPermissionMode(permissionMode: PermissionMode): void {
     this.set({ ...this.state, permissionMode })
   }
@@ -125,7 +144,10 @@ export class TuiStore {
     this.set({ ...this.state, expanded: !this.state.expanded })
   }
 
-  /** @param commands - the current slash-command roster. */
+  /**
+   * Replace the slash-command roster the prompt hints from.
+   * @param commands - the current slash-command roster.
+   */
   setCommands(commands: readonly CommandDescriptor[]): void {
     this.set({ ...this.state, commands })
   }
