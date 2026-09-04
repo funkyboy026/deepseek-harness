@@ -1,6 +1,6 @@
 /**
- * The `> ` prompt: a single editable line with history recall and a slash
- * command hint list.
+ * The `> ` prompt: a single editable line inside a framed box, with history
+ * recall and a slash command hint list beneath the frame.
  * @module @deepseek-ai/dsh-tui/src/ui/PromptInput
  */
 
@@ -10,6 +10,7 @@ import { Box, Text, useInput } from 'ink'
 import { useState } from 'react'
 import type { ReactElement } from 'react'
 import { chunkText, isEnter } from './enter.ts'
+import { PromptLine } from './PromptLine.tsx'
 
 /** Slash hints shown beneath the prompt. */
 const MAX_HINTS = 5
@@ -28,7 +29,7 @@ export interface PromptInputProps {
 
 /**
  * @param props - callbacks and roster.
- * @returns the prompt row plus hints.
+ * @returns the framed prompt row plus hints.
  */
 export function PromptInput({ onSubmit, disabled, commands, history }: PromptInputProps): ReactElement {
   const [value, setValue] = useState('')
@@ -76,9 +77,9 @@ export function PromptInput({ onSubmit, disabled, commands, history }: PromptInp
 
   return (
     <Box flexDirection="column">
-      <Text>
-        <Text bold={!disabled} dimColor={disabled}>{'> '}</Text>{value}<Text inverse={!disabled}> </Text>
-      </Text>
+      <Box borderStyle="round" borderColor="yellow" borderDimColor={disabled} paddingX={1}>
+        <PromptLine value={value} active={!disabled} />
+      </Box>
       {hints.map(command => (
         <Text key={command.name} dimColor>  /{command.name}  {command.description}</Text>
       ))}

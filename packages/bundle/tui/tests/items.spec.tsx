@@ -1,6 +1,7 @@
 /** Transcript items render as Claude-Code-style Ink cards. */
 
 import { render } from 'ink-testing-library'
+import { visible } from './fixtures/visible.ts'
 import { describe, expect, it } from 'vitest'
 import type { TranscriptItem } from '../src/model/transcript.ts'
 import { unifiedLines } from '../src/ui/diff.ts'
@@ -66,7 +67,11 @@ describe('transcript items', () => {
     expect(show({ ...tool, call: { card: 'generic', title: 'Read a', kind: 'read' }, result: { content: [], isError: false, view: { card: 'read', path: 'a', offset: 1, lines: [{ number: 1, text: 'x' }], totalLines: 9 } } })).toContain('1 of 9')
     expect(show({ ...tool, result: { content: [], isError: false, view: { card: 'search', shape: 'paths', paths: ['p'], truncated: true, total: 5 } } })).toContain('truncated')
     expect(show({ ...tool, result: { content: [], isError: false, view: { card: 'search', shape: 'matches', files: [{ path: 'f', matches: [{ lineNumber: 2, line: 'm' }] }], truncated: false, total: 1 } } })).toContain('f:2')
-    expect(show({ ...tool, result: { content: [], isError: false, view: { card: 'web', kind: 'search', sources: [{ url: 'https://x', title: 'X' }, { url: 'https://y' }], truncated: false } } })).toContain('https://y')
+    const sources = show({ ...tool, result: { content: [], isError: false, view: { card: 'web', kind: 'search', sources: [{ url: 'https://x/long/path', title: 'X' }, { url: 'https://y' }], truncated: false } } })
+    expect(visible(sources)).toContain('X')
+    expect(visible(sources)).not.toContain('https://x/long/path')
+    expect(sources).toContain('https://x/long/path')
+    expect(visible(sources)).toContain('https://y')
     expect(show({ ...tool, result: { content: [], isError: false, view: { card: 'web', kind: 'fetch', url: 'https://z', statusCode: 200, truncated: false } } })).toContain('200')
     expect(show({ ...tool, result: { content: [{ type: 'text', text: 'raw' }], isError: false } })).toContain('raw')
     expect(show({ ...tool, result: { content: [{ type: 'text', text: 'raw' }], isError: false, view: { card: 'generic', title: 'Done', content: [{ type: 'text', text: 'pretty' }] } } })).toContain('pretty')

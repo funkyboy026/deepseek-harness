@@ -1,8 +1,9 @@
 /**
  * A tool call card: `⏺ title` header, then the result body prefixed `⎿`, shaped
  * by the tool's own presentation views (terminal, diff, read, search, web,
- * generic) with a raw-content fallback. Body lines collapse past a cap; footer
- * lines (exit status, counts) always show.
+ * generic) with a raw-content fallback. Web sources fold to their title as an
+ * OSC 8 hyperlink so the URL never widens the card. Body lines collapse past a
+ * cap; footer lines (exit status, counts) always show.
  * @module @deepseek-ai/dsh-tui/src/ui/items/ToolCard
  */
 
@@ -14,6 +15,7 @@ import { Box, Text } from 'ink'
 import type { ReactElement } from 'react'
 import type { ToolItem } from '../../model/transcript.ts'
 import { unifiedLines } from '../diff.ts'
+import { hyperlink } from '../hyperlink.ts'
 
 /** Body lines shown while collapsed; Ctrl+O lifts the cap. */
 const COLLAPSED_LINES = 10
@@ -88,8 +90,8 @@ function viewBody(view: ToolResultView, raw: readonly ContentBlock[]): Body {
     case 'web':
       return {
         lines: view.kind === 'search'
-          ? view.sources.map(source => ({ text: source.title === undefined ? source.url : `${source.title} — ${source.url}` }))
-          : [{ text: `${view.url} (${String(view.statusCode)})` }],
+          ? view.sources.map(source => ({ text: hyperlink(source.title ?? source.url, source.url), color: 'cyan' as const }))
+          : [{ text: `${hyperlink(view.url, view.url)} (${String(view.statusCode)})`, color: 'cyan' as const }],
         footer: [],
       }
     case 'generic':
@@ -135,7 +137,7 @@ export function ToolCard({ item, expanded }: ToolCardProps): ReactElement {
     <Box flexDirection="column">
       {description !== undefined && <Text dimColor>{description}</Text>}
       <Text>
-        <Text color={headerColor}>⏺</Text> {title}
+        <Text color={headerColor}>⏺</Text> <Text bold>{title}</Text>
       </Text>
       {rows.map((line, index) => (
         <Text key={index} {...line.color === undefined ? {} : { color: line.color }} dimColor={line.dim === true}>

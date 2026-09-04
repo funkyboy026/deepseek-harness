@@ -11,6 +11,7 @@ import { useState } from 'react'
 import type { ReactElement } from 'react'
 import { isEnter } from './enter.ts'
 import { Markdown } from './Markdown.tsx'
+import { PromptLine } from './PromptLine.tsx'
 import type { PendingQuestion } from '../runner/store.ts'
 
 /** Props for {@link QuestionDialog}. */
@@ -126,7 +127,7 @@ export function QuestionDialog({ question, onAnswer }: QuestionDialogProps): Rea
         )
       })}
       {editing.mode === 'custom'
-        ? <Text><Text bold>{'> '}</Text>{editing.custom}<Text inverse> </Text></Text>
+        ? <PromptLine value={editing.custom} active />
         : <Text dimColor>↑↓ move · enter confirm{current.multiSelect === true ? ' · space toggle' : ''} · o other · esc skip</Text>}
     </Box>
   )

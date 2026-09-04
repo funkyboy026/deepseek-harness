@@ -18,6 +18,8 @@ runner 在进程内驱动 Agent。它是本部署中该 agent 在两条人机交
 
 每个渲染块都是 `Text` 节点，使 `⏺` 这类宽字形作为所在行的一部分参与测量；若用行向 `Box`，该字形会占据独立的 flex 单元并多出一列。Enter 按 `key.return`、单独的 `\n` 或以换行结尾的输入块识别，因为 Ink 把换行符命名为 `enter`，而仍处于 cooked 模式的终端（或一次粘贴）会把整行作为一个多字符块送达，且 `\r` 已被转换。
 
+布局把一次运行中固定的事实与变动的事实分开。`<Static>` 列表以一行横幅开头，承载模型路由、工作区和会话 id，于是输入框下方的状态行只剩权限模式、它的切换提示、模型和 token 计数——短到不会折行。每一条滚动历史行和每一个实时块前面都空一行，输入框套在带边框的盒子里。Markdown 链接和网页搜索来源渲染为包在 OSC 8 超链接里的标签：Ink 把该转义序列按零宽度测量并只按标签折行，因此长 URL 既不会撑宽某一行，也不会挤走周围的文字。可编辑行把值和光标放在同一个文本节点里，因为 Ink 5 的 `insertBeforeNode` 在标脏之前就返回了，值从空开始增长且后面还有兄弟节点时会沿用过期的测量宽度，从而折到盒子边框上。实时区域也保持严格低于终端高度：只要某一帧的实时区域达到 `stdout.rows`，Ink 就会重刷整屏并重新打印全部滚动历史，使长回答在整个流式过程中都无法阅读。`streamRowBudget` 用终端高度减去 spinner、输入框边框、状态行、推理预览、todo 和待完成卡片，流式正文只保留这么多的末尾行；该轮结束后完整内容原样落入滚动历史。
+
 随部署变化的选择都是 `tui-runner` 的配置字段：`spinnerIntervalMs`、`reasoningPreviewLines` 和起始 `permissionMode`（`ask` 或 `bypass`，运行时用 Shift+Tab 循环）。非 TTY 的 stdout 在激活时被拒绝，并提示改用 `--profile headless`。
 
 该 bundle 是第一个含 `.tsx` 源码的 Host 包，因此 `tsconfig.host.json` 设置 `jsx: react-jsx` 并纳入本包的 `.tsx` 测试；否则聚合工程无法把 `.tsx` 导入映射到被引用工程的声明输出（TS6305）。该模式不会覆盖 `dsh` 源码启动：tsx 只从调用目录解析出一份 tsconfig，并且只把它的 `compilerOptions` 应用于该 tsconfig 匹配到的文件，而根 solution 不匹配任何文件，因此每个 `.tsx` 源文件都带有 `// @jsxRuntime automatic` pragma，使运行时不依赖解析到的 tsconfig。markdown 解析模块命名为 `markdown-blocks.ts`，因为 `markdown.ts` 与同目录的 `Markdown.tsx` 在大小写不敏感的文件系统上冲突。

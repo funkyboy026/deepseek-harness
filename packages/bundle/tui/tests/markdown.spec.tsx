@@ -2,6 +2,7 @@
 
 import { render } from 'ink-testing-library'
 import { describe, expect, it } from 'vitest'
+import { visible } from './fixtures/visible.ts'
 import { parseInline, parseMarkdown } from '../src/ui/markdown-blocks.ts'
 import { Markdown } from '../src/ui/Markdown.tsx'
 
@@ -34,6 +35,14 @@ describe('parseInline', () => {
     expect(parseInline('a **b `c')).toEqual([{ text: 'a **b `c' }])
     expect(parseInline('')).toEqual([])
   })
+
+  it('folds a link onto its label and keeps a bare bracket literal', () => {
+    expect(parseInline('see [EFE](https://efe.com/a) now')).toEqual([
+      { text: 'see ' }, { text: 'EFE', link: 'https://efe.com/a' }, { text: ' now' },
+    ])
+    expect(parseInline('[](https://x)')).toEqual([{ text: 'https://x', link: 'https://x' }])
+    expect(parseInline('[not a link] here')).toEqual([{ text: '[not a link] here' }])
+  })
 })
 
 describe('<Markdown/>', () => {
@@ -49,5 +58,12 @@ describe('<Markdown/>', () => {
     expect(led).toContain('  H')
     expect(led).toContain('  • b')
     expect(led).toContain('    c')
+  })
+
+  it('shows a link as its label and carries the URL in the hyperlink escape', () => {
+    const frame = render(<Markdown source="cite [EFE](https://efe.com/very/long/path) here" />).lastFrame() ?? ''
+    expect(visible(frame)).toContain('cite EFE here')
+    expect(visible(frame)).not.toContain('efe.com')
+    expect(frame).toContain('https://efe.com/very/long/path')
   })
 })
