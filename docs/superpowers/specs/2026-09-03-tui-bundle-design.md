@@ -35,7 +35,7 @@ src/
     StatusLine.tsx   model, cwd, session id, tokens
   runner/            side effects
     store.ts         external store: holds TranscriptState + UI state; subscribed by useSyncExternalStore
-    interaction.ts   approval/request answerer + userQuestions provider → FIFO dialog queue
+    interaction.ts   approval/request + user-questions/request answerers → FIFO dialog queue
     input.ts         submit line: slash → ctx.commands.execute; else createUserMessage → followup/steer
     keys.ts          Esc/Ctrl+C cancel; Ctrl+C×2 / Ctrl+D exit; Ctrl+O expand
 ```
@@ -77,7 +77,7 @@ Completed items move to `<Static>` (terminal scrollback); only the streaming ite
 
 **Approval.** `ctx.on('approval/request', (req, next))`: another agent → `next()`; `req.signal?.aborted` → `'cancelled'` synchronously; otherwise enqueue a dialog. `y`/Enter → `'allowed-once'`; `n`/Esc → `'rejected'`; abort → dequeue and resolve `'cancelled'`. The dialog shows `toolName`, `reason`, and the pending ToolItem's call view found by `callId`.
 
-**Questions.** `ctx.userQuestions.registerProvider({ask})`: one dialog per batch, one question at a time; ↑/↓ + Enter single select, Space toggles multi-select, "Other" opens custom text. `intent.kind === 'plan-review'` renders `detail` as markdown above the options. Returns `{answers:[{id, selected, custom?}]}`; abort rejects `UserQuestionError('…', 'ASK_ABORTED')`. Provider disposal rejects every pending ask.
+**Questions.** `ctx.on('user-questions/request', (req, next))` — the same waterfall shape as approvals (another agent → `next()`): one dialog per batch, one question at a time; ↑/↓ + Enter single select, Space toggles multi-select, "Other" opens custom text. `intent.kind === 'plan-review'` renders `detail` as markdown above the options. Returns `{answers:[{id, selected, custom?}]}`; abort rejects `UserQuestionError('…', 'ASK_ABORTED')`. Listener disposal rejects every pending ask.
 
 Dialogs are FIFO; while one is open the prompt is disabled.
 

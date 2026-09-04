@@ -1,0 +1,34 @@
+# The dsh-tui bundle patch: the interactive terminal surface directly over
+# dsh-base. It mounts no Host, HTTP server, Web runtime, or browser plugin.
+# tui-startup injects `cmdlineArgs`, parses `dsh --profile tui [--resume <id>]
+# [--model <provider/model>] [prompt...]`, and provides `tuiStartup`; the
+# runner injects that service, drives one in-process Agent, and renders it.
+
+- id: system-prompt
+  config:
+    persona: >-
+      You are a coding agent powered by the {{model}} model. Your working directory is {{cwd}}.
+
+- id: tools
+  config:
+    # Keep the same temporary process-wide Code Mode opt-in as the Web surface.
+    mode: !!js process.env.DSH_TOOLS_MODE
+
+- insert:
+    # Code Mode is a core execution capability, not a Web component.
+    - id: code-runtime
+      name: '@deepseek-ai/dsh-code-runtime-worker-thread'
+
+    - id: tui-startup
+      name: '@deepseek-ai/dsh-tui/startup'
+
+    # Reads its flags from the ordinary tuiStartup provider.
+    - id: tui-runner
+      name: '@deepseek-ai/dsh-tui'
+      inject: [tuiStartup]
+      config:
+        resume: !!js ctx.tuiStartup.resume
+        model: !!js ctx.tuiStartup.model
+        prompt: !!js ctx.tuiStartup.prompt
+        spinnerIntervalMs: 80
+        reasoningPreviewLines: 3
