@@ -1,7 +1,215 @@
 /**
- * @deepseek-ai/dsh-tui — Ink terminal REPL over an in-process Agent (filled in by the runner task).
+ * @deepseek-ai/dsh-tui — the Ink terminal REPL over an in-process Agent. The
+ * bundle patch rides over dsh-base without Host, HTTP, or browser plugins;
+ * this runner creates (or resumes) one Agent through the core registry, folds
+ * its session feed into the UI store, answers its approvals and questions,
+ * renders with Ink, and requests exit through the launcher.
+ *
  * @module @deepseek-ai/dsh-tui
  */
 
+import { randomUUID } from 'node:crypto'
+import type { Context } from '@deepseek-ai/cordis'
+import z from '@deepseek-ai/schemastery'
+import { installModelSelection } from '@deepseek-ai/dsh-agent'
+import type { Agent, AgentHandle, AgentSetup, ModelSelection, ModelSelectionRef } from '@deepseek-ai/dsh-agent'
+import type {} from '@deepseek-ai/dsh-agent-default-model'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import type {} from '@deepseek-ai/dsh-commands'
+import type { SessionId } from '@deepseek-ai/dsh-session'
+import type {} from '@deepseek-ai/dsh-tools'
+// Empty type imports carry the loader Context merge for the settlement await
+// and the cmdline Context merge for the appExit host value.
+import type {} from '@deepseek-ai/cordis-plugin-loader'
+import type {} from '@deepseek-ai/dsh-cmdline'
+import { render as inkRender } from 'ink'
+import type { Instance, RenderOptions } from 'ink'
+import { createElement } from 'react'
+import type { ReactElement } from 'react'
+import { bindPresenters } from './model/tool-view.ts'
+import { foldEvents } from './model/transcript.ts'
+import { submitLine } from './runner/input.ts'
+import { mountInteraction } from './runner/interaction.ts'
+import { TuiStore } from './runner/store.ts'
+import type { PermissionMode } from './runner/store.ts'
+import { App } from './ui/App.tsx'
+
 /** Stable Cordis plugin name. */
 export const name = 'tui-runner'
+
+/** Core services required before the terminal can open. */
+export const inject = ['agentDefaultModel', 'agents', 'llm', 'sessions', 'tools']
+
+/** Plugin config: the flags resolved from this app's injected provider service plus display tunables. */
+export interface Config {
+  /** `--resume <session-id>`; absent creates a fresh session. */
+  resume?: string
+  /** `--model <provider/model>`; absent uses the deployment default. */
+  model?: string
+  /** An initial prompt submitted once the agent is idle. */
+  prompt?: string
+  /** Spinner frame period in milliseconds. */
+  spinnerIntervalMs: number
+  /** Reasoning lines shown while collapsed. */
+  reasoningPreviewLines: number
+  /** The starting permission mode; Shift+Tab cycles it at runtime. */
+  permissionMode: PermissionMode
+}
+
+export const Config: z<Config> = z.object({
+  resume: z.string(),
+  model: z.string(),
+  prompt: z.string(),
+  spinnerIntervalMs: z.number().min(1).default(80),
+  reasoningPreviewLines: z.number().min(0).default(3),
+  permissionMode: z.union(['ask', 'bypass']).default('ask'),
+})
+
+/** The Ink render entry, narrowed to what the runner passes. */
+export type RenderFn = (tree: ReactElement, options: RenderOptions) => Pick<Instance, 'unmount'>
+
+/** Process-facing effects of one run: streams, the Ink entry, and the launcher's bounded exit request. */
+interface TuiIo {
+  stdout: NodeJS.WriteStream
+  stdin: NodeJS.ReadStream
+  stderr: { write(chunk: string): unknown }
+  render: RenderFn
+  exit(code: number): void
+}
+
+/** The process streams and Ink entry the runner uses; tests substitute captures. */
+export const internals: Omit<TuiIo, 'exit'> = {
+  stdout: process.stdout,
+  stdin: process.stdin,
+  stderr: process.stderr,
+  render: inkRender,
+}
+
+/** Report an unexpected failure and request a failing exit. */
+function fail(io: TuiIo, error: unknown): void {
+  io.stderr.write(`dsh: ${error instanceof Error ? error.message : String(error)}\n`)
+  io.exit(1)
+}
+
+/** Resolve the model route: an explicit `provider/model` flag over the deployment default. */
+function selectModel(ctx: Context, flag: string | undefined): ModelSelection {
+  const defaultModel = ctx.get('agentDefaultModel')
+  const llm = ctx.get('llm')
+  if (defaultModel === undefined || llm === undefined) throw new Error('tui-runner: the model services disposed before the terminal opened')
+  if (flag === undefined) return defaultModel.currentSelection()
+  const slash = flag.indexOf('/')
+  const provider = flag.slice(0, slash)
+  const model = flag.slice(slash + 1)
+  if (!llm.listProviders().some(info => info.id === provider)) {
+    throw new Error(`unknown provider ${JSON.stringify(provider)} in --model ${JSON.stringify(flag)}`)
+  }
+  return { provider, model }
+}
+
+/**
+ * Publish the slash-command roster to the store and keep it fresh, when the
+ * deployment composes a command registry at all.
+ * @param ctx - plugin context.
+ * @param agent - the agent whose effective command view is listed.
+ * @param store - the UI store receiving the roster.
+ * @returns the registry for line routing, or `undefined` without one.
+ */
+function wireCommands(ctx: Context, agent: Agent, store: TuiStore): Context['commands'] | undefined {
+  const commands = ctx.get('commands')
+  if (commands === undefined) return undefined
+  store.setCommands(commands.list(agent))
+  ctx.effect(() => ctx.on('commands/change', () => { store.setCommands(commands.list(agent)) }), 'tui: command roster')
+  return commands
+}
+
+/**
+ * Open the terminal over one Agent and keep it running until the human exits.
+ * @param ctx - plugin context carrying core services and the launcher-provided exit request.
+ * @param config - validated flags and tunables.
+ * @param io - process-facing effects.
+ */
+async function run(ctx: Context, config: Config, io: TuiIo): Promise<void> {
+  // Loader siblings mount concurrently. Await the complete application before
+  // creating an Agent so its scoped tools and adapters are not half-composed.
+  await ctx.get('loader')?.await()
+  const agents = ctx.get('agents')
+  const sessions = ctx.get('sessions')
+  const tools = ctx.get('tools')
+  // Early process shutdown can dispose the tree while settlement is pending.
+  if (agents === undefined || sessions === undefined || tools === undefined) return
+
+  const selection = selectModel(ctx, config.model)
+  const setup: AgentSetup = (agentCtx) => {
+    const selected: ModelSelectionRef = { current: selection, assembled: undefined }
+    installModelSelection(agentCtx, selected)
+  }
+  const agentOptions = { provider: selection.provider, model: selection.model }
+  // This bundle composes no preset roster, so the model-facing rows sit in the
+  // host plane and the agent reads them from the global layer.
+  const handle: AgentHandle = config.resume === undefined
+    ? await agents.create({ sessionId: brandString<SessionId>(`session-${randomUUID()}`), meta: { cwd: process.cwd() }, agentOptions, setup })
+    : await agents.resume({ resumeSessionId: brandString<SessionId>(config.resume), agentOptions, setup })
+  const agent: Agent = handle.agent
+
+  const presenters = bindPresenters(tools, agent)
+  const store = new TuiStore(foldEvents(agent.session.snapshotEvents(), presenters), config.permissionMode)
+  ctx.effect(() => ctx.on('session/event', (session, event) => {
+    if (session !== agent.session) return
+    store.applyEvent(event, presenters)
+    if (event.type === 'turn/start') store.setStatus('running')
+    if (event.type === 'turn/end') store.setStatus('idle')
+  }), 'tui: session feed')
+  mountInteraction(ctx, agent, store)
+
+  const commands = wireCommands(ctx, agent, store)
+
+  let exiting = false
+  const ink: { instance?: Pick<Instance, 'unmount'> } = {}
+  const shutdown = async (): Promise<void> => {
+    if (exiting) return
+    exiting = true
+    await sessions.flush(agent.session)
+    ink.instance?.unmount()
+    await handle.dispose()
+    io.exit(0)
+  }
+
+  ink.instance = io.render(createElement(App, {
+    store,
+    model: `${selection.provider}/${selection.model}`,
+    cwd: agent.session.header.cwd ?? process.cwd(),
+    sessionId: agent.id,
+    spinnerIntervalMs: config.spinnerIntervalMs,
+    reasoningPreviewLines: config.reasoningPreviewLines,
+    onSubmit: (line) => { void submitLine({ agent, commands, store }, line).catch((error: unknown) => { fail(io, error) }) },
+    onCancel: () => { agent.cancel({ kind: 'user' }) },
+    onExit: () => { void shutdown().catch((error: unknown) => { fail(io, error) }) },
+  }), { stdout: io.stdout, stdin: io.stdin, exitOnCtrlC: false })
+  ctx.effect(() => () => { ink.instance?.unmount() }, 'tui: ink instance')
+
+  if (config.prompt !== undefined) {
+    await agent.whenIdle()
+    await submitLine({ agent, commands, store }, config.prompt)
+  }
+}
+
+/**
+ * Mount the terminal runner.
+ * @param ctx - plugin context carrying core services and the launcher-provided exit request.
+ * @param config - validated flags and tunables.
+ */
+export function apply(ctx: Context, config: Config): void {
+  // Read through the global service store, not the property proxy: appExit is
+  // an optional host value, never an injected dependency.
+  const exit = ctx.get('appExit')
+  if (exit === undefined) {
+    throw new Error('tui-runner: the launcher must provide ctx.appExit before the tree mounts')
+  }
+  const io: TuiIo = { ...internals, exit }
+  if (!io.stdout.isTTY) {
+    io.stderr.write('dsh: the tui profile needs a terminal; use --profile headless for piped runs\n')
+    io.exit(1)
+    return
+  }
+  void run(ctx, config, io).catch((error: unknown) => { fail(io, error) })
+}

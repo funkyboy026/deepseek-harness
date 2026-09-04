@@ -16,7 +16,7 @@ describe('<Spinner/>', () => {
     // Only the interval is faked: React's scheduler captured the real setImmediate at import.
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
     let now = 10_000
-    const { lastFrame } = render(<Spinner intervalMs={50} startedAt={7_500} verb="Thinking" now={() => now} />)
+    const { lastFrame, unmount } = render(<Spinner intervalMs={50} startedAt={7_500} verb="Thinking" now={() => now} />)
     await tick()
     const first = lastFrame() ?? ''
     expect(first).toContain('Thinking… (2s · esc to interrupt)')
@@ -26,18 +26,24 @@ describe('<Spinner/>', () => {
     const second = lastFrame() ?? ''
     expect(second).toContain('3s')
     expect(second.charAt(0)).not.toBe(first.charAt(0))
+    unmount()
+    vi.advanceTimersByTime(50)
+    expect(lastFrame()).toBe(second)
   })
 })
 
 describe('<StatusLine/>', () => {
   it('prints route facts and an optional notice', () => {
-    const frame = render(<StatusLine model="deepseek/chat" cwd="/w" sessionId="session-1" usage={{ input: 12, output: 3 }} notice="careful" />).lastFrame() ?? ''
+    const frame = render(<StatusLine model="deepseek/chat" cwd="/w" sessionId="session-1" usage={{ input: 12, output: 3 }} notice="careful" permissionMode="ask" />).lastFrame() ?? ''
+    expect(frame).toContain('permissions: ask')
     expect(frame).toContain('deepseek/chat')
     expect(frame).toContain('/w')
     expect(frame).toContain('session-1')
     expect(frame).toContain('↑12 ↓3')
     expect(frame).toContain('careful')
-    expect(render(<StatusLine model="m" cwd="/w" sessionId="s" usage={{ input: 0, output: 0 }} notice={undefined} />).lastFrame()).not.toContain('careful')
+    const bypass = render(<StatusLine model="m" cwd="/w" sessionId="s" usage={{ input: 0, output: 0 }} notice={undefined} permissionMode="bypass" />).lastFrame() ?? ''
+    expect(bypass).not.toContain('careful')
+    expect(bypass).toContain('⏵⏵ bypass permissions on')
   })
 })
 
@@ -76,6 +82,12 @@ describe('<PromptInput/>', () => {
     disabled.stdin.write('x')
     await tick()
     expect(disabled.lastFrame()).not.toContain('> x')
+    const empty = await mount({ history: [] })
+    empty.stdin.write('\x1b[A')
+    await tick()
+    empty.stdin.write('q')
+    await tick()
+    expect(empty.lastFrame()).toContain('> q')
   })
 
   it('walks history with the arrow keys', async () => {
@@ -110,5 +122,8 @@ describe('<PromptInput/>', () => {
     await tick()
     expect(lastFrame()).toContain('show help')
     expect(lastFrame()).not.toContain('/clear')
+    stdin.write('elp now')
+    await tick()
+    expect(lastFrame()).toContain('show help')
   })
 })

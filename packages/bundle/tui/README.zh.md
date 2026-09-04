@@ -11,7 +11,7 @@ dsh 终端 bundle。[`cordis.patch.yml`](cordis.patch.yml) 直接骑在 [`dsh-ba
 
 Loader 就绪后，runner 通过 `ctx.agents` 创建一个新的持久化 Agent（或用 `--resume <id>` 恢复），订阅其 `session/event` 事件流，把每个事件折叠进不可变的 transcript（[`src/model/transcript.ts`](src/model/transcript.ts)），并用 Ink 渲染：已完成的条目经 `<Static>` 落入终端滚动历史，而流式的助手文本、待完成的工具卡片、spinner、对话框、输入框和状态行实时重绘。工具卡片来自各工具自己的 `presentCall`/`presentResult`（`ctx.tools.get(name, agent)`），因此终端显示的 generic/terminal/diff/search/read/web 视图与 Web UI 一致。
 
-runner 是本部署中该 agent 的终端 `approval/request` 应答者和 `ctx.userQuestions` 提供者：权限提示（`y`/Enter 允许一次，`n`/Esc 拒绝）与提问对话框（↑/↓ 选择，Space 切换多选，`o` 输入自定义答案；`plan-review` 意图会先渲染计划）。斜杠命令交给 `ctx.commands.execute`；未知命令在本地拒绝，永不送达模型。Esc 或 Ctrl+C 取消运行中的轮次；空闲时连按两次 Ctrl+C 或 Ctrl+D 通过启动器的 `ctx.appExit`（[`dsh-cmdline`](../../boot/cmdline/README.md)）以 0 退出；启动失败向 stderr 打印一行 `dsh: …` 并以 1 退出。Ctrl+O 展开推理内容和过长的工具输出。
+runner 是本部署中该 agent 的终端 `approval/request` 与 `user-questions/request` 应答者：权限提示（`y`/Enter 允许一次，`n`/Esc 拒绝）与提问对话框（↑/↓ 选择，Space 切换多选，`o` 输入自定义答案；`plan-review` 意图会先渲染计划）。斜杠命令交给 `ctx.commands.execute`；未知命令在本地拒绝，永不送达模型。Esc 或 Ctrl+C 取消运行中的轮次；空闲时连按两次 Ctrl+C 或 Ctrl+D 通过启动器的 `ctx.appExit`（[`dsh-cmdline`](../../boot/cmdline/README.md)）以 0 退出；启动失败向 stderr 打印一行 `dsh: …` 并以 1 退出。Ctrl+O 展开推理内容和过长的工具输出。Shift+Tab 在权限模式 `ask`（每次审批都弹框）与 `bypass`（不弹框、全部放行，状态行显示 `⏵⏵ bypass permissions on`）之间循环；配置字段 `permissionMode` 决定起始模式。
 
 ## Model Experience
 

@@ -38,11 +38,16 @@ describe('parseInline', () => {
 
 describe('<Markdown/>', () => {
   it('renders headings, bullets, and code frames', () => {
-    const { lastFrame } = render(<Markdown source={'# Hi\n- **one**\n\n```\ncode\n\n```\nplain'} />)
+    const { lastFrame } = render(<Markdown source={'# Hi\n- **one** `two`\n\n```\ncode\n\n```\nplain'} />)
     const frame = lastFrame() ?? ''
     expect(frame).toContain('Hi')
-    expect(frame).toContain('• one')
+    expect(frame).toContain('• one two')
     expect(frame).toContain('code')
     expect(frame).toContain('plain')
+    const led = render(<Markdown source={'first\n\n# H\n- b\n```\nc\n```'} prefix="⏺ " indent="  " />).lastFrame() ?? ''
+    expect(led).toContain('⏺ first')
+    expect(led).toContain('  H')
+    expect(led).toContain('  • b')
+    expect(led).toContain('    c')
   })
 })

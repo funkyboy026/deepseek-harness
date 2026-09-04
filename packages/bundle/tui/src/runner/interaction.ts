@@ -2,7 +2,8 @@
  * The terminal's human-interaction answerers: one `approval/request` and one
  * `user-questions/request` waterfall listener for the runner's own agent, each
  * turning a request into a FIFO dialog on the store. Other agents' requests
- * delegate with `next()`; an abort withdraws the dialog; disposal settles every
+ * delegate with `next()`; the `bypass` permission mode allows every approval
+ * without a dialog; an abort withdraws the dialog; disposal settles every
  * pending request as cancelled.
  * @module @deepseek-ai/dsh-tui/src/runner/interaction
  */
@@ -33,6 +34,7 @@ export function mountInteraction(ctx: Context, agent: Agent, store: TuiStore): v
     const disposeApprovals = ctx.on('approval/request', (request, next) => {
       if (request.agent !== agent) return next()
       if (request.signal?.aborted === true) return Promise.resolve<ApprovalOutcome>('cancelled')
+      if (store.getSnapshot().permissionMode === 'bypass') return Promise.resolve<ApprovalOutcome>('allowed-once')
       return new Promise<ApprovalOutcome>((resolve) => {
         nextId += 1
         const id = nextId
@@ -64,18 +66,29 @@ export function mountInteraction(ctx: Context, agent: Agent, store: TuiStore): v
       return new Promise<AskUserQuestionAnswer>((resolve, reject) => {
         nextId += 1
         const id = nextId
-        const finish = (): boolean => {
-          if (!cancellers.delete(id)) return false
+        // Settling an already settled promise is a no-op, so a late abort or a
+        // second answer needs no guard beyond the one-shot dialog removal.
+        const finish = (): void => {
+          if (!cancellers.delete(id)) return
           request.signal?.removeEventListener('abort', onAbort)
           store.removeDialog(id)
-          return true
         }
-        const onAbort = (): void => { if (finish()) reject(aborted()) }
+        const onAbort = (): void => {
+          finish()
+          reject(aborted())
+        }
         cancellers.set(id, onAbort)
         request.signal?.addEventListener('abort', onAbort, { once: true })
         store.pushDialog({
           kind: 'question',
-          question: { id, questions: request.questions, resolve: (answer) => { if (finish()) resolve(answer) } },
+          question: {
+            id,
+            questions: request.questions,
+            resolve: (answer) => {
+              finish()
+              resolve(answer)
+            },
+          },
         })
       })
     })

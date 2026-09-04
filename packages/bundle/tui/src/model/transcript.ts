@@ -114,8 +114,9 @@ function present<T>(run: () => T | undefined): T | undefined {
 }
 
 function contextLabel(source: Exclude<SessionEvent<'user/message'>['data']['source'], { kind: 'user' }>): string {
-  if (source.kind === 'plugin') return source.form === 'notice' ? source.summary : source.plugin
-  return source.kind
+  /* v8 ignore next -- model and tool sources never carry a user-role message */
+  if (source.kind !== 'plugin') return source.kind
+  return source.form === 'notice' ? source.summary : source.plugin
 }
 
 /**

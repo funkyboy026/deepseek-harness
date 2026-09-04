@@ -32,3 +32,5 @@
         prompt: !!js ctx.tuiStartup.prompt
         spinnerIntervalMs: 80
         reasoningPreviewLines: 3
+        # ask: prompt the human for every approval; bypass: allow without a dialog.
+        permissionMode: ask

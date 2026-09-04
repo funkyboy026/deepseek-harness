@@ -90,6 +90,22 @@ describe('mountInteraction: approvals', () => {
   })
 })
 
+describe('mountInteraction: bypass mode', () => {
+  it('allows every own-agent approval without a dialog while bypass is on', async () => {
+    const { ctx, agent, store } = await bench()
+    store.setPermissionMode('bypass')
+    await expect(ctx.approval.request({ agent, toolName: 'bash' })).resolves.toBe('allowed-once')
+    expect(store.getSnapshot().dialogs).toEqual([])
+    store.setPermissionMode('ask')
+    const pending = ctx.approval.request({ agent, toolName: 'bash' })
+    await tick()
+    const [dialog] = store.getSnapshot().dialogs
+    if (dialog?.kind !== 'approval') throw new Error('expected an approval dialog once bypass is off')
+    dialog.approval.resolve('rejected')
+    await expect(pending).resolves.toBe('rejected')
+  })
+})
+
 describe('mountInteraction: questions', () => {
   it('shows a dialog for its own agent and resolves with the human answer', async () => {
     const { ctx, agent, store } = await bench()
@@ -117,6 +133,10 @@ describe('mountInteraction: questions', () => {
     const earlyAnswer = ctx.userQuestions.ask({ questions, agent, signal: early.signal })
     early.abort()
     await expect(earlyAnswer).rejects.toMatchObject({ code: 'ASK_ABORTED' })
+    const settled = new AbortController()
+    settled.abort()
+    await expect(ctx.waterfall('user-questions/request', { questions, agent, signal: settled.signal }, () => Promise.reject(new Error('unreached'))))
+      .rejects.toMatchObject({ code: 'ASK_ABORTED' })
     const late = new AbortController()
     const lateAnswer = ctx.userQuestions.ask({ questions, agent, signal: late.signal })
     await tick()
