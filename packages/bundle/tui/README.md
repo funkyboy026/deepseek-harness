@@ -3,27 +3,161 @@ description: "Interactive terminal mode for dsh: an Ink REPL with streaming answ
 kind: "package-bundle"
 ---
 
-# `@deepseek-ai/dsh-tui`
+# @deepseek-ai/dsh-tui
 
 English | [中文](README.zh.md)
 
-The dsh terminal bundle. [`cordis.patch.yml`](cordis.patch.yml) rides directly over [`dsh-base`](../base/README.md): it supplies the coding persona, disables HMR, mounts Code Mode's worker as a core execution capability, and inserts this package's `tui-startup` plugin ([`src/startup.ts`](src/startup.ts), which parses `--resume`, `--model`, and an optional initial prompt into the `tuiStartup` service) and `tui-runner` plugin (config `{resume, model, prompt, spinnerIntervalMs, reasoningPreviewLines}`, resolved from that service). It mounts no Host, HTTP server, Web runtime, or browser plugin.
+## Summary
 
-After the Loader settles, the runner creates one fresh persisted Agent through `ctx.agents` (or resumes `--resume <id>`), subscribes to its `session/event` feed, folds every event into an immutable transcript ([`src/model/transcript.ts`](src/model/transcript.ts)), and renders it with Ink: completed items go to terminal scrollback through `<Static>`, while the streaming assistant text, pending tool cards, spinner, dialogs, prompt, and status line re-render live. Tool cards come from each tool's own `presentCall`/`presentResult` (`ctx.tools.get(name, agent)`), so the terminal shows the same generic/terminal/diff/search/read/web views the Web UI does.
+`dsh-tui` opens an interactive terminal conversation with one dsh agent — no GUI, no server, no browser. Type `dsh --profile tui` and you get a Claude-Code-style REPL: streaming assistant text, `⏺`/`⎿` tool cards drawn from each tool's own presentation, a spinner with elapsed time, permission prompts, ask-user questions, slash commands, and `--resume` for a persisted session. Completed rows scroll into the terminal's history; only the live turn, dialogs, prompt, and status line redraw. The main boundaries: one agent per process, text input only, and a terminal on stdout.
 
-The runner is the deployment's terminal `approval/request` and `user-questions/request` answerer for its agent: a permission prompt (`y`/Enter allow once, `n`/Esc reject) and a question dialog (↑/↓ select, Space toggles multi-select, `o` for a custom answer; a `plan-review` intent renders the plan first). Slash commands go to `ctx.commands.execute`; unknown commands are rejected locally and never reach the model. Esc or Ctrl+C cancels the running turn; Ctrl+C twice while idle or Ctrl+D exits through the launcher's `ctx.appExit` ([`dsh-cmdline`](../../boot/cmdline/README.md)) with code 0; startup failures print one `dsh: …` line to stderr and exit 1. Ctrl+O expands reasoning and long tool output. Shift+Tab cycles the permission mode between `ask` (prompt for every approval) and `bypass` (allow every approval without a dialog, shown as `⏵⏵ bypass permissions on` in the status line); the `permissionMode` config field sets the starting mode.
+## Table of Contents
 
+- [Use this package](#use-this-package)
+- [Understand the implementation](#understand-the-implementation)
+- [Further Exploration](#further-exploration)
+- [Model Experience](#model-experience)
+- [Known Limitations and Deferred Work](#known-limitations-and-deferred-work)
+- [Dev Note](#dev-note)
+
+-----
+
+<a id="use-this-package"></a>
+## Use this package
+
+Open a conversation, optionally with a first prompt or a session to continue.
+
+### Opening the terminal
+
+```sh
+dsh --profile tui
+dsh --profile tui "explain this repository"
+dsh --profile tui --resume session-abc --model deepseek/deepseek-chat
+```
+
+`--resume <session-id>` continues a persisted session and folds its whole log into the transcript before the first prompt; `--model <provider/model>` overrides the deployment default and fails loud on an unknown provider. `dsh --profile tui --help` prints the command's help and exits without opening anything. Non-TTY stdout is refused with a pointer to `--profile headless`.
+
+### Keys
+
+| Key | Effect |
+|---|---|
+| Enter | Submit the line: a known `/command` runs through the command registry; anything else goes to the agent (queued while idle, steering while a turn runs) |
+| ↑ / ↓ | Recall earlier prompts |
+| Esc or Ctrl+C | Interrupt the running turn |
+| Ctrl+C twice while idle, Ctrl+D | Exit (flushes the session first) |
+| Ctrl+O | Expand reasoning and long tool output |
+| Shift+Tab | Cycle the permission mode between `ask` and `bypass` |
+| y / Enter, n / Esc | Allow once or reject a permission prompt |
+| ↑ / ↓, Space, `o`, Enter, Esc | Move, toggle (multi-select), type a custom answer, confirm, or skip in a question dialog |
+
+The status line shows the permission mode, model route, workspace, session id, and token counts. Under `bypass` it reads `⏵⏵ bypass permissions on` and every approval for this agent is allowed without a dialog; the audit events are still logged.
+
+### Settings
+
+| Field | Default | Meaning |
+|---|---|---|
+| `resume` | absent | Session id to continue instead of creating a fresh one |
+| `model` | absent | `provider/model` route overriding the deployment default |
+| `prompt` | absent | First prompt, submitted once the agent is idle |
+| `spinnerIntervalMs` | `80` | Spinner frame period |
+| `reasoningPreviewLines` | `3` | Reasoning lines shown while collapsed |
+| `permissionMode` | `ask` | Starting mode; Shift+Tab cycles it |
+
+The bundle patch fills the first three from the `tuiStartup` provider. The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-tui) is the exhaustive source for every accepted field and its JSDoc.
+
+-----
+
+<a id="understand-the-implementation"></a>
+## Understand the implementation
+
+<details>
+<summary>Implementation internals — click to expand</summary>
+
+The runner drives one Agent in-process and renders its durable session feed; it adds no core seam.
+
+### Run flow
+
+After the Loader settles, `tui-runner` resolves the model route (flag or `agentDefaultModel`), creates a fresh persisted Agent through `ctx.agents` or resumes `--resume`, binds tool presenters to the agent's scope, and folds `agent.session.snapshotEvents()` into the initial transcript. A `session/event` listener applies each later event to the store and mirrors `turn/start`/`turn/end` into the running status; `commands/change` refreshes the slash roster. Ink renders `<App/>` over the store; exit flushes the session, unmounts, disposes the agent handle, and calls `ctx.appExit(0)`.
+
+### Transcript fold
+
+[`src/model/transcript.ts`](src/model/transcript.ts) is a pure reducer over `SessionEventMap`. `assistant/chunk` deltas accumulate in a streaming buffer that `assistant/message` finalizes; `tool/call` opens a pending card whose `presentCall` view comes from `ctx.tools.get(name, agent)`, and the matching `tool/result` completes it through `presentResult`; `turn/end` renders an error or interruption row; `user/message` from a non-user source becomes a dim context marker; `command/run`/`command/done` echo slash commands; `todo/write` replaces the todo list. Events the fold does not read return the same state reference, so the store's subscribers skip them.
+
+### Interaction
+
+[`src/runner/interaction.ts`](src/runner/interaction.ts) registers one `approval/request` and one `user-questions/request` waterfall listener. Requests from other agents delegate with `next()`; the runner's own become FIFO dialogs on the store, withdrawn on abort (`cancelled` / `ASK_ABORTED`) and settled as cancelled when the plugin unloads. Under `bypass` the approval listener answers `allowed-once` without a dialog.
+
+### Rendering
+
+Every block is a `Text` node so wide glyphs such as `⏺` measure as part of their line. Enter is `key.return`, a lone `\n`, or a chunk ending in a newline: Ink names a line feed `enter`, and a cooked-mode terminal or a paste delivers the line as one chunk.
+
+### Source map
+
+| File | Role |
+|---|---|
+| [`src/index.ts`](src/index.ts) | The `tui-runner` plugin: agent creation/resume, feed wiring, Ink mount, exit |
+| [`src/startup.ts`](src/startup.ts) | The `tui-startup` provider: `--resume`, `--model`, prompt positional, `--help` |
+| [`src/model/transcript.ts`](src/model/transcript.ts) | Pure fold of session events into transcript rows |
+| [`src/model/tool-view.ts`](src/model/tool-view.ts) | Presenter binding to the agent-scoped tool view |
+| [`src/runner/store.ts`](src/runner/store.ts) | The external UI store (`useSyncExternalStore`) |
+| [`src/runner/interaction.ts`](src/runner/interaction.ts) | Approval and question answerers |
+| [`src/runner/input.ts`](src/runner/input.ts) | Line routing: commands versus agent messages |
+| [`src/runner/keys.ts`](src/runner/keys.ts) | The global key table |
+| [`src/ui/App.tsx`](src/ui/App.tsx) | Static scrollback plus the live region |
+| [`src/ui/items/Item.tsx`](src/ui/items/Item.tsx) | Transcript rows: prompt, assistant text, tool cards, notices |
+| [`cordis.patch.yml`](cordis.patch.yml) | The terminal patch over `dsh-base` |
+| [`tests/pty.e2e.ts`](tests/pty.e2e.ts) | The real profile inside a pty over the mock LLM server (needs built `lib/`) |
+
+### Invariant ownership
+
+No invariant companion is published: the runner's observable contract is process-level (what the terminal shows, the exit code) and the pty smoke owns it; the plugin registers nothing to audit inside the tree.
+
+</details>
+
+-----
+
+<a id="further-exploration"></a>
+## Further Exploration
+
+Read these pages for the shared core, the sibling surfaces, and the seams the terminal answers.
+
+- [Bundle package map](../README.md) — the surfaces built on the same core.
+- [dsh-base](../base/README.md) — the shared core the terminal runs on.
+- [dsh-headless](../headless/README.md) — the one-shot sibling for scripted runs.
+- [dsh-user-approval](../../interaction/user-approval/README.md) and [dsh-user-questions](../../interaction/user-questions/README.md) — the waterfalls the dialogs answer.
+- [dsh-cmdline](../../boot/cmdline/README.md) — how the launcher hands the command line to the app.
+- [Generated configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-tui) — every accepted config field and its source declaration.
+
+-----
+
+<a id="model-experience"></a>
 ## Model Experience
 
-None, as the runner submits prompts as ordinary user messages; prompts and tools belong to the base and tui bundle rows.
+None, as the runner submits prompts as ordinary user messages and the composed base and tui rows own the prompts and tools.
 
 #### KV Cache effect
 
-None; the runner adds nothing to the request prefix.
+The runner adds nothing to the request prefix; it only drives user messages through the composed tree.
 
 ## Known Limitations and Deferred Work
 
+<a id="known-limitations-and-deferred-work"></a>
+
+These limits say when the terminal does not fit. They are current package constraints, not a backlog.
+
 - **One agent per process** — no session picker or multi-agent tabs; `--resume` takes an exact session id.
-- **Text input only** — no image attachments, mouse, or bracketed-paste handling beyond Ink's defaults.
-- **`ctx.appExit` is launcher-owned** — booting the tui profile outside the `dsh` launcher fails loud at activation.
-- **Non-TTY stdout is refused** — piped use belongs to `dsh --profile headless`.
+- **Text input only** — no image attachments, mouse, or bracketed-paste handling beyond folding pasted newlines into spaces.
+- **One-shot approvals** — the approval seam has no `allow-always`; `bypass` mode is the only way to stop prompting.
+- **Scrollback rows are final** — Ctrl+O applies to the live region and to rows rendered after the toggle.
+- **Runs through the `dsh` launcher** — booting the profile another way fails at activation because only the launcher provides the exit request.
+- **Needs a terminal** — piped stdout is refused; use `--profile headless`.
+
+<a id="dev-note"></a>
+### Dev Note
+
+<details>
+<summary>Working context for maintainers — click to expand</summary>
+
+Component tests must yield once after `render()` before writing to stdin: Ink's `useInput` subscribes in a passive effect. Fake only the timers a test needs — React's scheduler captured the real `setImmediate` at import. The pty smoke resolves the bundle from the profile directory with plain Node, so run `pnpm run build:lib:host` before it.
+
+</details>

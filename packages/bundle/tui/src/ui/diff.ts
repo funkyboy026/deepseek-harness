@@ -13,6 +13,7 @@ export interface DiffLine {
 }
 
 /**
+ * Compute the signed rows of a two-version diff.
  * @param oldText - prior content, or `null` for a new file (every line is an addition).
  * @param newText - content after the change.
  * @returns rows in file order, without the trailing empty line a final newline would produce.

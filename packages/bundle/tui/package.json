@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-tui",
   "description": "The dsh terminal UI bundle: an Ink REPL over an in-process core Agent, riding on dsh-base with no Host, HTTP, or browser layer",
-  "version": "0.1.1-rc.2",
+  "version": "0.1.2-rc.1",
   "publishConfig": {
     "access": "public"
   },

@@ -3191,6 +3191,35 @@ export type ToolPresentationMode = 'native' | 'ptc' | 'both'
 
 Source: [`packages/core/tools/src/index.ts:647`](../packages/core/tools/src/index.ts)
 
+<a id="deepseek-aidsh-tui"></a>
+
+## `@deepseek-ai/dsh-tui`
+
+Requires: `agentDefaultModel` · `agents` · `llm` · `sessions` · `tools`
+
+```ts config-catalog
+/** Plugin config: the flags resolved from this app's injected provider service plus display tunables. */
+export interface Config {
+  /** `--resume <session-id>`; absent creates a fresh session. */
+  resume?: string
+  /** `--model <provider/model>`; absent uses the deployment default. */
+  model?: string
+  /** An initial prompt submitted once the agent is idle. */
+  prompt?: string
+  /** Spinner frame period in milliseconds. */
+  spinnerIntervalMs: number
+  /** Reasoning lines shown while collapsed. */
+  reasoningPreviewLines: number
+  /** The starting permission mode; Shift+Tab cycles it at runtime. */
+  permissionMode: PermissionMode
+}
+
+/** How the terminal answers permission asks: prompt the human, or allow every ask without a dialog. */
+export type PermissionMode = 'ask' | 'bypass'
+```
+
+Source: [`packages/bundle/tui/src/index.ts:44`](../packages/bundle/tui/src/index.ts)
+
 <a id="deepseek-aidsh-typert-loader"></a>
 
 ## `@deepseek-ai/dsh-typert-loader`
