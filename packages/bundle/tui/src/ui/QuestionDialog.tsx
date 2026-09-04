@@ -8,6 +8,7 @@ import type { AskUserQuestionAnswer, AskUserQuestionAnswerItem, AskUserQuestionI
 import { Box, Text, useInput } from 'ink'
 import { useState } from 'react'
 import type { ReactElement } from 'react'
+import { isEnter } from './enter.ts'
 import { Markdown } from './Markdown.tsx'
 import type { PendingQuestion } from '../runner/store.ts'
 
@@ -63,7 +64,7 @@ export function QuestionDialog({ question, onAnswer }: QuestionDialogProps): Rea
         setEditing({ ...editing, mode: 'select', custom: '' })
         return
       }
-      if (key.return) {
+      if (isEnter(input, key)) {
         if (editing.custom.trim() === '') return
         confirm({ id: current.id, selected: current.multiSelect === true ? orderedChecked() : [], custom: editing.custom })
         return
@@ -97,7 +98,7 @@ export function QuestionDialog({ question, onAnswer }: QuestionDialogProps): Rea
       setEditing({ ...editing, mode: 'custom' })
       return
     }
-    if (key.return) {
+    if (isEnter(input, key)) {
       const selected = current.multiSelect === true ? orderedChecked() : highlighted === undefined ? [] : [highlighted.label]
       confirm({ id: current.id, selected })
     }
@@ -118,7 +119,7 @@ export function QuestionDialog({ question, onAnswer }: QuestionDialogProps): Rea
         const active = optionIndex === editing.cursor && editing.mode === 'select'
         const mark = current.multiSelect === true ? (editing.checked.includes(option.label) ? '[x] ' : '[ ] ') : ''
         return (
-          <Text key={option.label} color={active ? 'cyan' : undefined}>
+          <Text key={option.label} {...active ? { color: 'cyan' } : {}}>
             {active ? '❯ ' : '  '}{mark}{option.label}{option.description === undefined ? '' : <Text dimColor> — {option.description}</Text>}
           </Text>
         )

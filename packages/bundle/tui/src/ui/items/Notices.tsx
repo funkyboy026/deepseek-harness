@@ -48,7 +48,7 @@ export function CommandOutput({ item }: { item: Extract<TranscriptItem, { kind: 
     <Box flexDirection="column">
       <Text color="gray">{'> /'}{name}{args ?? ''}</Text>
       {outcome?.text !== undefined && (
-        <Text color={outcome.kind === 'error' ? 'red' : undefined} dimColor={outcome.kind === 'success'}>  ⎿  {outcome.text}</Text>
+        <Text {...outcome.kind === 'error' ? { color: 'red' } : { dimColor: true }}>  ⎿  {outcome.text}</Text>
       )}
     </Box>
   )

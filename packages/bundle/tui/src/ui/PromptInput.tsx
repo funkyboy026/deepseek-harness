@@ -8,6 +8,7 @@ import type { CommandDescriptor } from '@deepseek-ai/dsh-commands'
 import { Box, Text, useInput } from 'ink'
 import { useState } from 'react'
 import type { ReactElement } from 'react'
+import { chunkText, isEnter } from './enter.ts'
 
 /** Slash hints shown beneath the prompt. */
 const MAX_HINTS = 5
@@ -32,12 +33,19 @@ export function PromptInput({ onSubmit, disabled, commands, history }: PromptInp
   const [value, setValue] = useState('')
   const [cursor, setCursor] = useState(history.length)
 
-  useInput((input, key) => {
-    if (key.return) {
-      if (value.trim() === '') return
-      onSubmit(value)
+  const submit = (line: string): void => {
+    if (line.trim() === '') {
       setValue('')
-      setCursor(history.length + 1)
+      return
+    }
+    onSubmit(line)
+    setValue('')
+    setCursor(history.length + 1)
+  }
+
+  useInput((input, key) => {
+    if (isEnter(input, key)) {
+      submit(value)
       return
     }
     if (key.backspace || key.delete) {
@@ -57,7 +65,9 @@ export function PromptInput({ onSubmit, disabled, commands, history }: PromptInp
       return
     }
     if (key.ctrl || key.meta || key.escape || key.tab || input === '') return
-    setValue(current => current + input)
+    const chunk = chunkText(input)
+    if (chunk.submit) submit(value + chunk.text)
+    else setValue(current => current + chunk.text)
   }, { isActive: !disabled })
 
   const typedName = value.slice(1).replace(/\s[\s\S]*$/, '')

@@ -19,7 +19,7 @@ export function Inline({ text }: { text: string }): ReactElement {
   return (
     <Text>
       {parseInline(text).map((span, index) => (
-        <Text key={index} bold={span.bold === true} color={span.code === true ? 'cyan' : undefined}>{span.text}</Text>
+        <Text key={index} bold={span.bold === true} {...span.code === true ? { color: 'cyan' } : {}}>{span.text}</Text>
       ))}
     </Text>
   )

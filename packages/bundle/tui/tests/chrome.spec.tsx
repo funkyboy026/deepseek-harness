@@ -73,6 +73,28 @@ describe('<PromptInput/>', () => {
     expect(lastFrame()).not.toContain('> a')
   })
 
+  it('submits on a line feed and on a cooked-mode chunk, folding inner newlines into spaces', async () => {
+    const { stdin, lastFrame, onSubmit } = await mount()
+    stdin.write('x')
+    await tick()
+    stdin.write('\n')
+    await tick()
+    expect(onSubmit).toHaveBeenNthCalledWith(1, 'x')
+    stdin.write('say hi\n')
+    await tick()
+    expect(onSubmit).toHaveBeenNthCalledWith(2, 'say hi')
+    stdin.write('one\ntwo')
+    await tick()
+    expect(lastFrame()).toContain('> one two')
+    stdin.write('\r\n')
+    await tick()
+    expect(onSubmit).toHaveBeenNthCalledWith(3, 'one two')
+    stdin.write('   \n')
+    await tick()
+    expect(onSubmit).toHaveBeenCalledTimes(3)
+    expect(lastFrame()).not.toContain('>    ')
+  })
+
   it('ignores enter on an empty line and input while disabled', async () => {
     const { stdin, onSubmit } = await mount()
     stdin.write('\r')

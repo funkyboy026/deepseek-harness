@@ -137,7 +137,7 @@ export function ToolCard({ item, expanded }: ToolCardProps): ReactElement {
         <Text color={headerColor}>⏺</Text> {title}
       </Text>
       {rows.map((line, index) => (
-        <Text key={index} color={line.color} dimColor={line.dim === true}>
+        <Text key={index} {...line.color === undefined ? {} : { color: line.color }} dimColor={line.dim === true}>
           {index === 0 ? '  ⎿  ' : '     '}{line.text === '' ? ' ' : line.text}
         </Text>
       ))}
