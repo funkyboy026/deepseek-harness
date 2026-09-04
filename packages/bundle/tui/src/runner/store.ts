@@ -17,14 +17,14 @@ export interface PendingApproval {
   toolName: string
   reason?: string
   callId?: string
-  resolve(outcome: 'allowed-once' | 'rejected'): void
+  resolve: (outcome: 'allowed-once' | 'rejected') => void
 }
 
 /** An ask-user batch waiting for the human. */
 export interface PendingQuestion {
   id: number
   questions: AskUserQuestionItem[]
-  resolve(answer: AskUserQuestionAnswer): void
+  resolve: (answer: AskUserQuestionAnswer) => void
 }
 
 /** One modal, shown FIFO. */
