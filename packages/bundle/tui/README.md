@@ -153,7 +153,7 @@ These limits say when the terminal does not fit. They are current package constr
 - **One agent per process** — no session picker or multi-agent tabs; `--resume` takes an exact session id.
 - **Text input only** — no image attachments, mouse, or bracketed-paste handling beyond folding pasted newlines into spaces.
 - **One-shot approvals** — the approval seam has no `allow-always`; `bypass` mode is the only way to stop prompting.
-- **Scrollback rows are final** — Ctrl+O applies to the live region and to rows rendered after the toggle. A turn's reasoning reaches scrollback with the answer's first settled line, so Ctrl+O stops expanding it from that point on.
+- **Scrollback rows are final** — Ctrl+O applies to the live region and to rows rendered after the toggle, and a turn's reasoning reaches scrollback with the answer's first settled line, so Ctrl+O stops expanding it from that point on. Reaching an earlier turn's reasoning does not require mutable scrollback: a separate full-screen transcript view, redrawn from `TranscriptState` on the alternate screen, would show any turn expanded without touching what the terminal already printed.
 - **A line settles only once it ends** — a paragraph the model writes without a newline stays in the live region however long it grows, clamped to `streamMaxRows`; an unclosed code fence holds its lines back the same way, because their rendering still depends on text that has not arrived.
 - **Runs through the `dsh` launcher** — booting the profile another way fails at activation because only the launcher provides the exit request.
 - **Needs a terminal** — piped stdout is refused; use `--profile headless`.
