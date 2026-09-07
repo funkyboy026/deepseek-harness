@@ -61,6 +61,7 @@ dsh --profile tui --resume session-abc --model deepseek/deepseek-chat
 | `prompt` | 无 | 第一个 prompt，在 agent 空闲后提交 |
 | `spinnerIntervalMs` | `80` | spinner 帧周期 |
 | `reasoningPreviewLines` | `3` | 折叠时显示的推理行数 |
+| `streamMaxRows` | `0` | 流式回合可占据的绘制行数；`0` 取终端高度的四分之三 |
 | `permissionMode` | `ask` | 起始模式；Shift+Tab 循环切换 |
 
 bundle patch 从 `tuiStartup` 提供者填充前三个字段。生成的[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-tui)是每个可接受字段及其 JSDoc 的完整来源。
@@ -89,7 +90,7 @@ Loader 就绪后，`tui-runner` 解析模型路由（flag 或 `agentDefaultModel
 
 ### 渲染
 
-每个块都是 `Text` 节点，使 `⏺` 这类宽字形作为所在行的一部分参与测量。Enter 按 `key.return`、单独的 `\n` 或以换行结尾的输入块识别：Ink 把换行符命名为 `enter`，而 cooked 模式的终端或一次粘贴会把整行作为一个块送达。Markdown 的 `[label](url)` 链接和网页搜索来源只打印标签，并包在 OSC 8 超链接里，Ink 把该转义序列按零宽度测量，因此长 URL 不会撑宽某一行。可编辑行把值和光标放在同一个文本节点里：Ink 5 在 React 把文本节点插到已有兄弟节点之前时不会标脏，过期的宽度会把该行折到输入框边框上。一轮流式输出期间，实时区域只显示答案中放得下的末尾若干行，因为只要某一帧的实时区域和终端一样高，Ink 就会重刷整屏并重新打印全部滚动历史；该轮结束后完整内容原样落入滚动历史。
+每个块都是 `Text` 节点，使 `⏺` 这类宽字形作为所在行的一部分参与测量。Enter 按 `key.return`、单独的 `\n` 或以换行结尾的输入块识别：Ink 把换行符命名为 `enter`，而 cooked 模式的终端或一次粘贴会把整行作为一个块送达。Markdown 的 `[label](url)` 链接和网页搜索来源只打印标签，并包在 OSC 8 超链接里，Ink 把该转义序列按零宽度测量，因此长 URL 不会撑宽某一行。可编辑行把值和光标放在同一个文本节点里：Ink 5 在 React 把文本节点插到已有兄弟节点之前时不会标脏，过期的宽度会把该行折到输入框边框上。一轮流式输出期间，实时区域只显示答案中放得下的末尾若干行，因为只要某一帧的实时区域和终端一样高，Ink 就会重刷整屏并重新打印全部滚动历史；该轮结束后完整内容原样落入滚动历史。行数按终端实际绘制的方式计量：[`src/ui/visual-rows.ts`](src/ui/visual-rows.ts) 用 Ink 渲染器自身的参数折行，因此占四行的段落就计四行。`streamMaxRows` 还把流式回合压在该上限之下；其 `0` 默认值取屏幕的四分之三，只有当终端高到让该份额低于外围框架已经留下的空间时，它才起约束作用。Ink 绘制一帧的方式是先擦除再重印，两者之间没有任何标记说明它们属于同一次更新，因此 [`src/ui/synchronized-output.ts`](src/ui/synchronized-output.ts) 会缓冲一个 tick 内的写入，并用同步更新模式（DEC 私有模式 2026）包裹；不支持该模式的终端会忽略这些私有参数，收到的字节与此前一致。
 
 ### 源码地图
 
@@ -107,6 +108,8 @@ Loader 就绪后，`tui-runner` 解析模型路由（flag 或 `agentDefaultModel
 | [`src/ui/items/Item.tsx`](src/ui/items/Item.tsx) | transcript 行：prompt、助手文本、工具卡片、提示 |
 | [`src/ui/hyperlink.ts`](src/ui/hyperlink.ts) | OSC 8 超链接，把 URL 折叠到标签上 |
 | [`src/ui/live-budget.ts`](src/ui/live-budget.ts) | 实时区域在不触发整屏重刷的前提下能显示的流式行数 |
+| [`src/ui/visual-rows.ts`](src/ui/visual-rows.ts) | 与终端折行方式一致的行计量与裁剪 |
+| [`src/ui/synchronized-output.ts`](src/ui/synchronized-output.ts) | 把一帧 Ink 输出作为一次同步终端写入 |
 | [`cordis.patch.yml`](cordis.patch.yml) | 叠加在 `dsh-base` 之上的终端 patch |
 | [`tests/pty.e2e.ts`](tests/pty.e2e.ts) | 在 pty 内对接 mock LLM 服务器运行真实 profile（需要已构建的 `lib/`） |
 
@@ -151,6 +154,7 @@ runner 不向请求前缀添加任何内容；它只是把用户消息送入组�
 - **仅文本输入**——不支持图片附件、鼠标；粘贴处理仅限把粘贴内容中的换行折成空格。
 - **审批仅一次性放行**——审批 seam 没有 `allow-always`；`bypass` 模式是停止提示的唯一方式。
 - **滚动历史中的行不再变化**——Ctrl+O 只作用于实时区域和切换之后渲染的行。
+- **流式回合整体重绘**——已定型的文本要等该轮结束才进入滚动历史，因此每一帧都会把实时区域重印到 `streamMaxRows` 为止。把已完成的段落随写随提交进 `<Static>`，才能让实时区域只剩未完成的尾部。
 - **通过 `dsh` 启动器运行**——以其他方式启动该 profile 会在激活时失败，因为只有启动器提供退出请求。
 - **需要终端**——管道输出会被拒绝；请使用 `--profile headless`。
 

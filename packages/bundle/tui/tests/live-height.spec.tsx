@@ -10,6 +10,17 @@ import { ev } from './fixtures/events.ts'
 
 /** Ink repaints the whole screen with this escape once the live region reaches `rows`. */
 const CLEAR_TERMINAL = '\u001B[2J'
+/** `eraseLines(n)`: one erase per row, each but the last followed by a cursor-up. */
+const ERASED_ROWS = /(?:\u001B\[2K\u001B\[1A)*\u001B\[2K\u001B\[G/g
+
+/**
+ * @param writes - every chunk Ink handed the terminal.
+ * @returns the tallest live region any one frame erased and repainted.
+ */
+function tallestRepaint(writes: readonly string[]): number {
+  const heights = writes.join('').match(ERASED_ROWS)?.map(frame => frame.split('\u001B[2K').length - 1) ?? []
+  return heights.length === 0 ? 0 : Math.max(...heights)
+}
 const tick = (): Promise<void> => new Promise(resolve => setTimeout(resolve, 80))
 const noPresenters = { call: () => undefined, result: () => undefined }
 
@@ -26,7 +37,7 @@ function fakeStdout(rows: number): { stream: NodeJS.WriteStream; writes: string[
 }
 
 describe('live region height', () => {
-  async function stream(rows: number, load: (store: TuiStore) => void): Promise<string[]> {
+  async function stream(rows: number, load: (store: TuiStore) => void, line: (index: number) => string = index => `line ${String(index)}\n`, streamMaxRows = 0): Promise<string[]> {
     const store = new TuiStore(initialState)
     store.applyEvent(ev('turn/start', 1, { turn: 1 }), noPresenters)
     load(store)
@@ -49,14 +60,15 @@ describe('live region height', () => {
         sessionId="session-1"
         spinnerIntervalMs={1000}
         reasoningPreviewLines={2}
+        streamMaxRows={streamMaxRows}
         onSubmit={() => {}}
         onCancel={() => {}}
         onExit={() => {}}
       />,
       { stdout, stdin: stdin as unknown as NodeJS.ReadStream, patchConsole: false, exitOnCtrlC: false },
     )
-    for (let line = 0; line < 80; line += 1) {
-      store.applyEvent(ev('assistant/chunk', 100 + line, { turn: 1, step: 1, chunk: { type: 'text-delta', index: 0, text: `line ${String(line)}\n` } }), noPresenters)
+    for (let index = 0; index < 80; index += 1) {
+      store.applyEvent(ev('assistant/chunk', 100 + index, { turn: 1, step: 1, chunk: { type: 'text-delta', index: 0, text: line(index) } }), noPresenters)
     }
     await tick()
     instance.unmount()
@@ -70,6 +82,28 @@ describe('live region height', () => {
     const frame = writes.filter(write => write.includes('line 79')).at(-1) ?? ''
     expect(frame).toContain('line 79')
     expect(frame).not.toContain('line 40')
+  })
+
+  it('leaves a tall terminal its last quarter for the rows above the answer', async () => {
+    const writes = await stream(80, () => {})
+    expect(tallestRepaint(writes)).toBeLessThanOrEqual(70)
+  })
+
+  it('repaints only what a configured ceiling allows', async () => {
+    const writes = await stream(40, () => {}, undefined, 8)
+    expect(tallestRepaint(writes)).toBeLessThanOrEqual(20)
+  })
+
+  it('keeps an answer whose lines wrap from repainting the screen', async () => {
+    const writes = await stream(20, () => {}, index => `${'wrapped '.repeat(24)}${String(index)}\n`)
+    expect(writes.some(frame => frame.includes(CLEAR_TERMINAL))).toBe(false)
+  })
+
+  it('keeps reasoning whose preview lines wrap from repainting the screen', async () => {
+    const writes = await stream(20, (store) => {
+      store.applyEvent(ev('assistant/chunk', 2, { turn: 1, step: 1, chunk: { type: 'reasoning-delta', index: 0, text: `${'weighing the options '.repeat(12)}\n`.repeat(3) } }), noPresenters)
+    })
+    expect(writes.some(frame => frame.includes(CLEAR_TERMINAL))).toBe(false)
   })
 
   it('holds the region under the screen while reasoning, todos, and a pending card share it', async () => {

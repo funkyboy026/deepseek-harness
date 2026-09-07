@@ -32,5 +32,7 @@
         prompt: !!js ctx.tuiStartup.prompt
         spinnerIntervalMs: 80
         reasoningPreviewLines: 3
+        # 0: the streaming turn takes three quarters of the terminal, leaving the rest to scrollback.
+        streamMaxRows: 0
         # ask: prompt the human for every approval; bypass: allow without a dialog.
         permissionMode: ask

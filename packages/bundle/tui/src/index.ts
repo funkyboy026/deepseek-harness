@@ -33,6 +33,7 @@ import { mountInteraction } from './runner/interaction.ts'
 import { TuiStore } from './runner/store.ts'
 import type { PermissionMode } from './runner/store.ts'
 import { App } from './ui/App.tsx'
+import { synchronizedStdout } from './ui/synchronized-output.ts'
 
 /** Stable Cordis plugin name. */
 export const name = 'tui-runner'
@@ -52,6 +53,11 @@ export interface Config {
   spinnerIntervalMs: number
   /** Reasoning lines shown while collapsed. */
   reasoningPreviewLines: number
+  /**
+   * Painted rows the streaming assistant turn may occupy before its head
+   * scrolls out of the live region; `0` takes three quarters of the terminal.
+   */
+  streamMaxRows: number
   /** The starting permission mode; Shift+Tab cycles it at runtime. */
   permissionMode: PermissionMode
 }
@@ -62,6 +68,7 @@ export const Config: z<Config> = z.object({
   prompt: z.string(),
   spinnerIntervalMs: z.number().min(1).default(80),
   reasoningPreviewLines: z.number().min(0).default(3),
+  streamMaxRows: z.number().min(0).default(0),
   permissionMode: z.union(['ask', 'bypass']).default('ask'),
 })
 
@@ -165,11 +172,18 @@ async function run(ctx: Context, config: Config, io: TuiIo): Promise<void> {
 
   let exiting = false
   const ink: { instance?: Pick<Instance, 'unmount'> } = {}
+  // Ink's final frame is written during unmount; the terminal must receive it
+  // before the launcher can end the process.
+  const painted = synchronizedStdout(io.stdout)
+  const closeInk = (): void => {
+    ink.instance?.unmount()
+    painted.flush()
+  }
   const shutdown = async (): Promise<void> => {
     if (exiting) return
     exiting = true
     await sessions.flush(agent.session)
-    ink.instance?.unmount()
+    closeInk()
     await handle.dispose()
     io.exit(0)
   }
@@ -181,11 +195,12 @@ async function run(ctx: Context, config: Config, io: TuiIo): Promise<void> {
     sessionId: agent.id,
     spinnerIntervalMs: config.spinnerIntervalMs,
     reasoningPreviewLines: config.reasoningPreviewLines,
+    streamMaxRows: config.streamMaxRows,
     onSubmit: (line) => { void submitLine({ agent, commands, store }, line).catch((error: unknown) => { fail(io, error) }) },
     onCancel: () => { agent.cancel({ kind: 'user' }) },
     onExit: () => { void shutdown().catch((error: unknown) => { fail(io, error) }) },
-  }), { stdout: io.stdout, stdin: io.stdin, exitOnCtrlC: false })
-  ctx.effect(() => () => { ink.instance?.unmount() }, 'tui: ink instance')
+  }), { stdout: painted.stream, stdin: io.stdin, exitOnCtrlC: false })
+  ctx.effect(() => closeInk, 'tui: ink instance')
 
   if (config.prompt !== undefined) {
     await agent.whenIdle()

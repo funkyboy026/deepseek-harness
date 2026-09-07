@@ -3100,6 +3100,11 @@ export interface Config {
   spinnerIntervalMs: number
   /** Reasoning lines shown while collapsed. */
   reasoningPreviewLines: number
+  /**
+   * Painted rows the streaming assistant turn may occupy before its head
+   * scrolls out of the live region; `0` takes three quarters of the terminal.
+   */
+  streamMaxRows: number
   /** The starting permission mode; Shift+Tab cycles it at runtime. */
   permissionMode: PermissionMode
 }
@@ -3108,7 +3113,7 @@ export interface Config {
 export type PermissionMode = 'ask' | 'bypass'
 ```
 
-Source: [`packages/bundle/tui/src/index.ts:44`](../packages/bundle/tui/src/index.ts)
+Source: [`packages/bundle/tui/src/index.ts:45`](../packages/bundle/tui/src/index.ts)
 
 <a id="deepseek-aidsh-typert-loader"></a>
 

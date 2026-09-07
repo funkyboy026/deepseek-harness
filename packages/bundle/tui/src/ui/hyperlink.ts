@@ -12,6 +12,7 @@ const INTRODUCER = '\u001B]8;;'
 const TERMINATOR = '\u0007'
 
 /**
+ * Fold a URL onto its label.
  * @param label - the visible text.
  * @param url - the link target.
  * @returns the label wrapped in an OSC 8 hyperlink.
