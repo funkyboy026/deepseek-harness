@@ -11,6 +11,7 @@
 import { Box, Static, Text, useInput, useStdout } from 'ink'
 import { useRef, useState, useSyncExternalStore } from 'react'
 import type { ReactElement } from 'react'
+import { liveText } from '../model/transcript.ts'
 import type { TranscriptItem } from '../model/transcript.ts'
 import { handleKey } from '../runner/keys.ts'
 import type { TuiStore } from '../runner/store.ts'
@@ -75,8 +76,9 @@ export function App(props: AppProps): ReactElement {
   })
 
   const streaming = transcript.streaming
+  const live = liveText(streaming)
   const startedAt = transcript.turnStartedAt
-  const verb = streaming !== undefined && streaming.text !== '' ? 'Working' : 'Thinking'
+  const verb = live !== '' ? 'Working' : 'Thinking'
   const announced = streaming?.pendingToolNames ?? []
   const rows: ScrollbackRow[] = [BANNER_ROW, ...transcript.completed]
   // Ink only repaints the screen once the live region is as tall as it, and it
@@ -101,18 +103,21 @@ export function App(props: AppProps): ReactElement {
     <Box flexDirection="column">
       <Static items={rows}>
         {row => (
-          <Box key={row.seq} flexDirection="column" marginTop={1}>
+          // A continued part joins the answer already above it, so only the
+          // part that opens a row gets the blank line that separates rows.
+          <Box key={row.seq} flexDirection="column" marginTop={row.kind === 'assistant' && row.continued === true ? 0 : 1}>
             {row.kind === 'banner'
               ? <Banner model={model} cwd={cwd} sessionId={sessionId} />
               : <Item item={row} expanded={expanded} previewLines={reasoningPreviewLines} />}
           </Box>
         )}
       </Static>
-      {streaming !== undefined && (streaming.text !== '' || streaming.reasoning !== '') && (
+      {streaming !== undefined && (live !== '' || (streaming.reasoning !== '' && !streaming.reasoningSettled)) && (
         <Box marginTop={1}>
           <AssistantText
-            text={streaming.text}
-            reasoning={streaming.reasoning}
+            text={live}
+            reasoning={streaming.reasoningSettled ? '' : streaming.reasoning}
+            continued={streaming.settledLines > 0}
             interrupted={false}
             expanded={expanded}
             previewLines={reasoningPreviewLines}

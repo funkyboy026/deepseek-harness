@@ -38,6 +38,7 @@ export function Item({ item, expanded, previewLines }: ItemProps): ReactElement 
           interrupted={item.interrupted}
           expanded={expanded}
           previewLines={previewLines}
+          continued={item.continued === true}
         />
       )
     case 'tool':

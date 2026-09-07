@@ -51,6 +51,11 @@ describe('transcript items', () => {
     expect(held).toContain('+1 lines (ctrl+o to expand)')
     expect(held).toContain('b3')
     expect(held).not.toContain('b1')
+    // With no reasoning at all the whole clamp goes to the body.
+    const bodyOnly = clamped('', 'b1\nb2\nb3', 3)
+    expect(bodyOnly).toContain('b1')
+    expect(bodyOnly).toContain('b3')
+    expect(bodyOnly).not.toContain('Thinking')
   })
 
   it('pending and completed terminal tool', () => {

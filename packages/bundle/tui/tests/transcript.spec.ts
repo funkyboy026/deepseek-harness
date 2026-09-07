@@ -2,7 +2,7 @@
 
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import { describe, expect, it } from 'vitest'
-import { applyEvent, foldEvents, initialState } from '../src/model/transcript.ts'
+import { applyEvent, foldEvents, initialState, liveText } from '../src/model/transcript.ts'
 import type { Presenters } from '../src/model/transcript.ts'
 
 const noPresenters: Presenters = { call: () => undefined, result: () => undefined }
@@ -76,9 +76,47 @@ describe('transcript fold', () => {
     s = applyEvent(s, ev('assistant/chunk', { turn: 1, step: 1, chunk: { type: 'tool-call-delta', index: 2, id: 'c1', argumentsDelta: '}' } }), noPresenters)
     const unchanged = applyEvent(s, ev('assistant/chunk', { turn: 1, step: 1, chunk: { type: 'usage', usage: { inputTokens: 1, outputTokens: 1 } } }), noPresenters)
     expect(unchanged).toBe(s)
-    expect(s.streaming).toEqual({ text: 'hello', reasoning: 'think ', pendingToolNames: ['bash'] })
+    expect(s.streaming).toEqual({ text: 'hello', settledLines: 0, reasoning: 'think ', reasoningSettled: false, pendingToolNames: ['bash'] })
     s = applyEvent(s, assistant('hello'), noPresenters)
     expect(s.streaming).toBeUndefined()
+  })
+
+  it('settles finished lines into scrollback while the rest of the answer streams', () => {
+    const delta = (text: string): SessionEvent => ev('assistant/chunk', { turn: 1, step: 1, chunk: { type: 'text-delta', index: 0, text } })
+    let s = applyEvent(initialState, ev('turn/start', { turn: 1 }), noPresenters)
+    s = applyEvent(s, ev('assistant/chunk', { turn: 1, step: 1, chunk: { type: 'reasoning-delta', index: 0, text: 'why' } }), noPresenters)
+    s = applyEvent(s, delta('first line\nsecond li'), noPresenters)
+    expect(s.completed).toMatchObject([{ kind: 'assistant', text: 'first line', reasoning: 'why', interrupted: false }])
+    expect(liveText(s.streaming)).toBe('second li')
+    s = applyEvent(s, delta('ne\nthird'), noPresenters)
+    expect(s.completed[1]).toMatchObject({ kind: 'assistant', text: 'second line', reasoning: '', interrupted: false, continued: true })
+    expect(liveText(s.streaming)).toBe('third')
+    // The settled lines are already in scrollback, so the finished message adds only its tail.
+    s = applyEvent(s, assistant('first line\nsecond line\nthird'), noPresenters)
+    expect(s.completed.map(item => item.kind === 'assistant' ? item.text : item.kind)).toEqual(['first line', 'second line', 'third'])
+    expect(s.streaming).toBeUndefined()
+  })
+
+  it('holds an unterminated code fence back until it closes', () => {
+    const delta = (text: string): SessionEvent => ev('assistant/chunk', { turn: 1, step: 1, chunk: { type: 'text-delta', index: 0, text } })
+    let s = applyEvent(initialState, ev('turn/start', { turn: 1 }), noPresenters)
+    s = applyEvent(s, delta('intro\n```ts\nconst a = 1\n'), noPresenters)
+    expect(s.completed.map(item => item.kind === 'assistant' ? item.text : item.kind)).toEqual(['intro'])
+    expect(liveText(s.streaming)).toBe('```ts\nconst a = 1\n')
+    s = applyEvent(s, delta('```\nafter'), noPresenters)
+    expect(s.completed[1]).toMatchObject({ text: '```ts\nconst a = 1\n```' })
+    expect(liveText(s.streaming)).toBe('after')
+  })
+
+  it('rejoins the parts of a replayed answer so a resumed log renders one row per turn', () => {
+    const events = [
+      ev('turn/start', { turn: 1 }),
+      ev('assistant/chunk', { turn: 1, step: 1, chunk: { type: 'text-delta', index: 0, text: 'one\ntwo\nthree' } }),
+      assistant('one\ntwo\nthree'),
+    ]
+    const s = foldEvents(events, noPresenters)
+    expect(s.completed).toMatchObject([{ kind: 'assistant', text: 'one\ntwo\nthree' }])
+    expect(s.completed[0]).not.toHaveProperty('continued')
   })
 
   it('does not duplicate a tool name announced twice while streaming', () => {

@@ -40,6 +40,8 @@ export interface AssistantTextProps {
   expanded: boolean
   /** Reasoning lines shown while collapsed. */
   previewLines: number
+  /** A later part of a turn whose head is already in scrollback: indent it instead of leading with `⏺`. */
+  continued?: boolean
   /**
    * Live-region clamp: the painted terminal rows this whole turn may occupy at
    * `columns` wide, split between the reasoning preview and the tail of the
@@ -52,7 +54,8 @@ export interface AssistantTextProps {
  * @param props - the assistant item and display state.
  * @returns the rendered turn.
  */
-export function AssistantText({ text, reasoning, interrupted, expanded, previewLines, clamp }: AssistantTextProps): ReactElement {
+export function AssistantText(props: AssistantTextProps): ReactElement {
+  const { text, reasoning, interrupted, expanded, previewLines, clamp, continued = false } = props
   const lines = reasoning === '' ? [] : reasoning.split('\n')
   const candidate = expanded ? lines : lines.slice(0, previewLines)
   const fitted = clamp === undefined
@@ -75,7 +78,7 @@ export function AssistantText({ text, reasoning, interrupted, expanded, previewL
       )}
       {body !== '' && (
         <Box flexDirection="column" marginTop={lines.length > 0 ? 1 : 0}>
-          <Markdown source={body} prefix="⏺ " indent="  " />
+          <Markdown source={body} prefix={continued ? '  ' : '⏺ '} indent="  " />
         </Box>
       )}
       {interrupted && <Text color="yellow">  [interrupted]</Text>}

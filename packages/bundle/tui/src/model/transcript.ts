@@ -23,7 +23,15 @@ export interface ToolOutcome {
 export type TranscriptItem =
   | { kind: 'user'; seq: number; text: string }
   | { kind: 'context'; seq: number; label: string }
-  | { kind: 'assistant'; seq: number; text: string; reasoning: string; interrupted: boolean }
+  | {
+    kind: 'assistant'
+    seq: number
+    text: string
+    reasoning: string
+    interrupted: boolean
+    /** A later part of a turn already in scrollback; it renders indented instead of behind the `⏺` lead. */
+    continued?: true
+  }
   | {
     kind: 'tool'
     seq: number
@@ -52,10 +60,41 @@ export type ToolItem = Extract<TranscriptItem, { kind: 'tool' }>
 
 /** The live assistant buffer while a step streams. */
 export interface Streaming {
+  /** Every text delta of this step, including the lines already in scrollback. */
   text: string
+  /** How many leading lines of `text` are already in scrollback. */
+  settledLines: number
   reasoning: string
+  /** Whether `reasoning` has gone to scrollback with the step's first settled part. */
+  reasoningSettled: boolean
   /** Tool names announced by `tool-call-delta` chunks before their `tool/call` event. */
   pendingToolNames: string[]
+}
+
+/**
+ * The part of a streaming step the live region still owns.
+ * @param streaming - the live buffer, or `undefined` between steps.
+ * @returns the text after the lines already in scrollback.
+ */
+export function liveText(streaming: Streaming | undefined): string {
+  if (streaming === undefined) return ''
+  return streaming.text.split('\n').slice(streaming.settledLines).join('\n')
+}
+
+/**
+ * Lines that can no longer change: everything before the line still being
+ * written, stopping at an unclosed code fence because its rendering depends on
+ * text that has not arrived.
+ * @param lines - the step's text, split on newlines.
+ * @returns the count of leading lines safe to send to scrollback.
+ */
+function settleableLines(lines: readonly string[]): number {
+  const finished = lines.length - 1
+  let fence: number | undefined
+  for (const [index, line] of lines.slice(0, finished).entries()) {
+    if (line.startsWith('```')) fence = fence === undefined ? index : undefined
+  }
+  return fence ?? finished
 }
 
 /** The whole transcript: immutable, replaced on every change. */
@@ -120,6 +159,34 @@ function contextLabel(source: Exclude<SessionEvent<'user/message'>['data']['sour
 }
 
 /**
+ * Move the lines that can no longer change out of the live region and into
+ * scrollback, so a reader can scroll back to them while the answer is still
+ * arriving and the live region only repaints the line still being written.
+ * @param state - the transcript carrying the grown streaming buffer.
+ * @param live - that same streaming buffer.
+ * @param seq - the delta event's seq, which becomes the settled row's id.
+ * @returns the transcript with the newly settled part appended, or `state` when nothing settled.
+ */
+function settle(state: TranscriptState, live: Streaming, seq: number): TranscriptState {
+  const lines = live.text.split('\n')
+  const settledLines = settleableLines(lines)
+  if (settledLines <= live.settledLines) return state
+  const item: TranscriptItem = {
+    kind: 'assistant',
+    seq,
+    text: lines.slice(live.settledLines, settledLines).join('\n'),
+    reasoning: live.reasoningSettled ? '' : live.reasoning,
+    interrupted: false,
+    ...live.settledLines === 0 ? {} : { continued: true as const },
+  }
+  return {
+    ...state,
+    completed: [...state.completed, item],
+    streaming: { ...live, settledLines, reasoningSettled: true },
+  }
+}
+
+/**
  * Fold one event.
  * @param state - the current transcript.
  * @param event - the committed session event.
@@ -150,8 +217,11 @@ export function applyEvent(state: TranscriptState, event: SessionEvent, presente
     }
     case 'assistant/chunk': {
       const chunk = event.data.chunk
-      const live: Streaming = state.streaming ?? { text: '', reasoning: '', pendingToolNames: [] }
-      if (chunk.type === 'text-delta') return { ...state, streaming: { ...live, text: live.text + chunk.text } }
+      const live: Streaming = state.streaming ?? { text: '', settledLines: 0, reasoning: '', reasoningSettled: false, pendingToolNames: [] }
+      if (chunk.type === 'text-delta') {
+        const grown: Streaming = { ...live, text: live.text + chunk.text }
+        return settle({ ...state, streaming: grown }, grown, event.seq)
+      }
       if (chunk.type === 'reasoning-delta') return { ...state, streaming: { ...live, reasoning: live.reasoning + chunk.text } }
       if (chunk.type === 'tool-call-delta' && chunk.name !== undefined && !live.pendingToolNames.includes(chunk.name)) {
         return { ...state, streaming: { ...live, pendingToolNames: [...live.pendingToolNames, chunk.name] } }
@@ -160,11 +230,19 @@ export function applyEvent(state: TranscriptState, event: SessionEvent, presente
     }
     case 'assistant/message': {
       const { message, usage, interrupted } = event.data
-      const text = textOf(message.content)
-      const reasoning = reasoningOf(message.content)
-      const completed = text === '' && reasoning === ''
+      const settled = state.streaming?.settledLines ?? 0
+      const text = textOf(message.content).split('\n').slice(settled).join('\n')
+      const reasoning = state.streaming?.reasoningSettled === true ? '' : reasoningOf(message.content)
+      const completed = text === '' && reasoning === '' && interrupted !== true
         ? state.completed
-        : [...state.completed, { kind: 'assistant' as const, seq: event.seq, text, reasoning, interrupted: interrupted === true }]
+        : [...state.completed, {
+          kind: 'assistant' as const,
+          seq: event.seq,
+          text,
+          reasoning,
+          interrupted: interrupted === true,
+          ...settled === 0 ? {} : { continued: true as const },
+        }]
       return {
         ...state,
         completed,
@@ -233,5 +311,28 @@ export function applyEvent(state: TranscriptState, event: SessionEvent, presente
  * @returns the folded transcript.
  */
 export function foldEvents(events: readonly SessionEvent[], presenters: Presenters): TranscriptState {
-  return events.reduce((state, event) => applyEvent(state, event, presenters), initialState)
+  const state = events.reduce((current, event) => applyEvent(current, event, presenters), initialState)
+  return { ...state, completed: rejoinSettledParts(state.completed) }
+}
+
+/**
+ * Rejoin the parts one answer settled into scrollback while it streamed. A
+ * resumed log replays every delta, so the fold splits each answer the same way
+ * the live run did; the terminal only ever showed those parts as one block, and
+ * one row per answer keeps a resumed render proportional to the conversation
+ * rather than to its line count.
+ * @param items - the replayed rows, in order.
+ * @returns the rows with each answer's parts joined back together.
+ */
+function rejoinSettledParts(items: readonly TranscriptItem[]): readonly TranscriptItem[] {
+  const rejoined: TranscriptItem[] = []
+  for (const item of items) {
+    const previous = rejoined.at(-1)
+    if (item.kind !== 'assistant' || item.continued !== true || previous?.kind !== 'assistant') {
+      rejoined.push(item)
+      continue
+    }
+    rejoined[rejoined.length - 1] = { ...previous, text: `${previous.text}\n${item.text}`, interrupted: item.interrupted }
+  }
+  return rejoined
 }

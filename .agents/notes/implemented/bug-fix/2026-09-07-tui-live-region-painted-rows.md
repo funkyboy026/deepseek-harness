@@ -52,4 +52,4 @@ The synchronized-update mode is inert on terminals that lack it, which rests on 
 
 ## Deferred
 
-A streaming turn still repaints whole, because settled text reaches `<Static>` only when the turn ends. Committing finished paragraphs to scrollback as they settle would leave only the unfinished tail in the live region and make the per-frame repaint small regardless of answer length; it needs the transcript fold to model a partially committed assistant turn.
+Nothing remains: the whole-turn repaint this note left open is closed by [settling a streamed answer line by line](../feature/2026-09-07-tui-settle-streamed-lines.md), which leaves only the unfinished line in the live region.
