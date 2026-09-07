@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`dsh-tui` opens an interactive terminal conversation with one dsh agent — no GUI, no server, no browser. Type `dsh --profile tui` and you get a Claude-Code-style REPL: streaming assistant text, `⏺`/`⎿` tool cards drawn from each tool's own presentation, a spinner with elapsed time, permission prompts, ask-user questions, slash commands, and `--resume` for a persisted session. A run banner opens the scrollback, every row stands one blank line apart, and the prompt sits in its own frame. An answer reaches the terminal's history line by line as it streams, so it can be scrolled back to, copied, and searched before the turn ends; only the line still being written, the dialogs, the prompt, and the status line redraw. The main boundaries: one agent per process, text input only, and a terminal on stdout.
+`dsh-tui` opens an interactive terminal conversation with one dsh agent — no GUI, no server, no browser. Type `dsh --profile tui` and you get a Claude-Code-style REPL: streaming assistant text, `⏺`/`⎿` tool cards drawn from each tool's own presentation, a spinner with elapsed time, permission prompts, ask-user questions, slash commands, and `--resume` for a persisted session. A run banner opens the scrollback, every row stands one blank line apart, and the prompt sits in its own frame. An answer reaches the terminal's history line by line as it streams, so it can be scrolled back to, copied, and searched before the turn ends; only the line still being written, the dialogs, the prompt, and the status line redraw. Ctrl+O opens a full-screen transcript on the alternate screen, where every turn's reasoning and full tool output can be scrolled through and the conversation below is restored untouched on exit. The main boundaries: one agent per process, text input only, and a terminal on stdout.
 
 ## Table of Contents
 
@@ -45,10 +45,13 @@ dsh --profile tui --resume session-abc --model deepseek/deepseek-chat
 | ↑ / ↓ | Recall earlier prompts |
 | Esc or Ctrl+C | Interrupt the running turn |
 | Ctrl+C twice while idle, Ctrl+D | Exit (flushes the session first) |
-| Ctrl+O | Expand reasoning and long tool output |
+| Ctrl+O | Open the full-screen transcript: every turn's reasoning and full tool output, scrollable |
+| Ctrl+E | Expand reasoning and long tool output in place |
 | Shift+Tab | Cycle the permission mode between `ask` and `bypass` |
 | y / Enter, n / Esc | Allow once or reject a permission prompt |
 | ↑ / ↓, Space, `o`, Enter, Esc | Move, toggle (multi-select), type a custom answer, confirm, or skip in a question dialog |
+
+Inside the transcript view: ↑ / ↓ or `j` / `k` move a row, PgUp / PgDn / Space move a page, `g` / `G` jump to either end, and `q`, Esc, or Ctrl+O return to the conversation.
 
 The run banner above the first row carries the model route, workspace, and session id; the status line under the prompt frame shows the permission mode, its cycle hint, the model route, and token counts. Under `bypass` it reads `⏵⏵ bypass permissions on` and every approval for this agent is allowed without a dialog; the audit events are still logged.
 
@@ -109,7 +112,9 @@ Every block is a `Text` node so wide glyphs such as `⏺` measure as part of the
 | [`src/ui/hyperlink.ts`](src/ui/hyperlink.ts) | OSC 8 hyperlinks, folding a URL onto its label |
 | [`src/ui/live-budget.ts`](src/ui/live-budget.ts) | Streamed rows the live region can show without a screen repaint |
 | [`src/ui/visual-rows.ts`](src/ui/visual-rows.ts) | Row counting and clamping that match how the terminal wraps |
-| [`src/ui/synchronized-output.ts`](src/ui/synchronized-output.ts) | One Ink frame as one synchronized terminal write |
+| [`src/ui/synchronized-output.ts`](src/ui/synchronized-output.ts) | One Ink frame as one synchronized terminal write, and the frame hook the screen handover sequences against |
+| [`src/ui/TranscriptScreen.tsx`](src/ui/TranscriptScreen.tsx) | The full-screen transcript's scrolling window |
+| [`src/ui/render-to-lines.ts`](src/ui/render-to-lines.ts) | Painting a tree to rows without a terminal, for that window |
 | [`cordis.patch.yml`](cordis.patch.yml) | The terminal patch over `dsh-base` |
 | [`tests/pty.e2e.ts`](tests/pty.e2e.ts) | The real profile inside a pty over the mock LLM server (needs built `lib/`) |
 
@@ -153,7 +158,8 @@ These limits say when the terminal does not fit. They are current package constr
 - **One agent per process** — no session picker or multi-agent tabs; `--resume` takes an exact session id.
 - **Text input only** — no image attachments, mouse, or bracketed-paste handling beyond folding pasted newlines into spaces.
 - **One-shot approvals** — the approval seam has no `allow-always`; `bypass` mode is the only way to stop prompting.
-- **Scrollback rows are final** — Ctrl+O applies to the live region and to rows rendered after the toggle, and a turn's reasoning reaches scrollback with the answer's first settled line, so Ctrl+O stops expanding it from that point on. Reaching an earlier turn's reasoning does not require mutable scrollback: a separate full-screen transcript view, redrawn from `TranscriptState` on the alternate screen, would show any turn expanded without touching what the terminal already printed.
+- **Scrollback rows are final** — Ctrl+E expands the live region and rows rendered after the toggle, never rows already printed. Ctrl+O reaches those instead, by redrawing the conversation on the alternate screen rather than by rewriting what the terminal has shown.
+- **The transcript view is a snapshot** — it paints the conversation as it stood when it opened, so a turn that arrives while it is up appears only after closing and reopening. A resize while it is up is not re-measured either.
 - **A line settles only once it ends** — a paragraph the model writes without a newline stays in the live region however long it grows, clamped to `streamMaxRows`; an unclosed code fence holds its lines back the same way, because their rendering still depends on text that has not arrived.
 - **Runs through the `dsh` launcher** — booting the profile another way fails at activation because only the launcher provides the exit request.
 - **Needs a terminal** — piped stdout is refused; use `--profile headless`.

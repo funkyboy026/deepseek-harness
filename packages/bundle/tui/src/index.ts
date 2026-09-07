@@ -35,6 +35,12 @@ import type { PermissionMode } from './runner/store.ts'
 import { App } from './ui/App.tsx'
 import { synchronizedStdout } from './ui/synchronized-output.ts'
 
+/** Switch the terminal to the alternate screen buffer, which has no scrollback of its own. */
+const ENTER_ALTERNATE_SCREEN = '\u001B[?1049h'
+
+/** Return to the main buffer, which the terminal restores exactly as it was left. */
+const LEAVE_ALTERNATE_SCREEN = '\u001B[?1049l'
+
 /** Stable Cordis plugin name. */
 export const name = 'tui-runner'
 
@@ -199,6 +205,14 @@ async function run(ctx: Context, config: Config, io: TuiIo): Promise<void> {
     onSubmit: (line) => { void submitLine({ agent, commands, store }, line).catch((error: unknown) => { fail(io, error) }) },
     onCancel: () => { agent.cancel({ kind: 'user' }) },
     onExit: () => { void shutdown().catch((error: unknown) => { fail(io, error) }) },
+    // The escape goes out after the frame that emptied the screen being left,
+    // so neither buffer keeps rows the other would repaint over.
+    onAlternateScreen: (active, then) => {
+      painted.afterFrame(() => {
+        io.stdout.write(active ? ENTER_ALTERNATE_SCREEN : LEAVE_ALTERNATE_SCREEN)
+        then()
+      })
+    },
   }), { stdout: painted.stream, stdin: io.stdin, exitOnCtrlC: false })
   ctx.effect(() => closeInk, 'tui: ink instance')
 

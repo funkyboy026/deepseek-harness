@@ -54,6 +54,28 @@ describe('synchronized stdout', () => {
     expect(writes).toEqual([])
   })
 
+  it('runs a task once the frame it was queued against has reached the terminal', async () => {
+    const { stream, writes } = target()
+    const synced = synchronizedStdout(stream)
+    const order: string[] = []
+    synced.stream.write('frame')
+    synced.afterFrame(() => { order.push('after') })
+    expect(order).toEqual([])
+    await settle()
+    expect(writes).toEqual([`${BEGIN}frame${END}`])
+    expect(order).toEqual(['after'])
+  })
+
+  it('runs the task even when the frame it waited for never changed', async () => {
+    const { stream, writes } = target()
+    const synced = synchronizedStdout(stream)
+    const order: string[] = []
+    synced.afterFrame(() => { order.push('after') })
+    await new Promise(resolve => setTimeout(resolve, 120))
+    expect(writes).toEqual([])
+    expect(order).toEqual(['after'])
+  })
+
   it('reports the terminal size and forwards resize listeners to the real stream', () => {
     const { stream } = target()
     const synced = synchronizedStdout(stream)

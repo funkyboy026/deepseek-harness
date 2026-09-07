@@ -45,10 +45,13 @@ dsh --profile tui --resume session-abc --model deepseek/deepseek-chat
 | ↑ / ↓ | 回溯之前的 prompt |
 | Esc 或 Ctrl+C | 中断运行中的轮次 |
 | 空闲时连按两次 Ctrl+C、Ctrl+D | 退出（先 flush 会话） |
-| Ctrl+O | 展开推理内容和过长的工具输出 |
+| Ctrl+O | 打开全屏 transcript：任意一轮的完整推理与完整工具输出，可滚动 |
+| Ctrl+E | 就地展开推理内容和过长的工具输出 |
 | Shift+Tab | 在权限模式 `ask` 与 `bypass` 之间循环 |
 | y / Enter、n / Esc | 对权限提示允许一次或拒绝 |
 | ↑ / ↓、Space、`o`、Enter、Esc | 在提问对话框中移动、切换（多选）、输入自定义答案、确认或跳过 |
+
+在 transcript 视图内：↑ / ↓ 或 `j` / `k` 移动一行，PgUp / PgDn / Space 翻页，`g` / `G` 跳到两端，`q`、Esc 或 Ctrl+O 返回对话。
 
 首行之上的运行横幅承载模型路由、工作区和会话 id；输入框下方的状态行显示权限模式、它的切换提示、模型路由和 token 计数。处于 `bypass` 时显示 `⏵⏵ bypass permissions on`，该 agent 的每次审批都不弹框直接放行；审计事件照常记录。
 
@@ -109,7 +112,9 @@ Loader 就绪后，`tui-runner` 解析模型路由（flag 或 `agentDefaultModel
 | [`src/ui/hyperlink.ts`](src/ui/hyperlink.ts) | OSC 8 超链接，把 URL 折叠到标签上 |
 | [`src/ui/live-budget.ts`](src/ui/live-budget.ts) | 实时区域在不触发整屏重刷的前提下能显示的流式行数 |
 | [`src/ui/visual-rows.ts`](src/ui/visual-rows.ts) | 与终端折行方式一致的行计量与裁剪 |
-| [`src/ui/synchronized-output.ts`](src/ui/synchronized-output.ts) | 把一帧 Ink 输出作为一次同步终端写入 |
+| [`src/ui/synchronized-output.ts`](src/ui/synchronized-output.ts) | 把一帧 Ink 输出作为一次同步终端写入，并提供屏幕切换所依据的帧回调 |
+| [`src/ui/TranscriptScreen.tsx`](src/ui/TranscriptScreen.tsx) | 全屏 transcript 的滚动窗口 |
+| [`src/ui/render-to-lines.ts`](src/ui/render-to-lines.ts) | 不经终端把组件树绘制成行，供该窗口使用 |
 | [`cordis.patch.yml`](cordis.patch.yml) | 叠加在 `dsh-base` 之上的终端 patch |
 | [`tests/pty.e2e.ts`](tests/pty.e2e.ts) | 在 pty 内对接 mock LLM 服务器运行真实 profile（需要已构建的 `lib/`） |
 
@@ -153,7 +158,8 @@ runner 不向请求前缀添加任何内容；它只是把用户消息送入组�
 - **每进程一个 agent**——没有会话选择器或多 agent 标签页；`--resume` 需要精确的会话 id。
 - **仅文本输入**——不支持图片附件、鼠标；粘贴处理仅限把粘贴内容中的换行折成空格。
 - **审批仅一次性放行**——审批 seam 没有 `allow-always`；`bypass` 模式是停止提示的唯一方式。
-- **滚动历史中的行不再变化**——Ctrl+O 只作用于实时区域和切换之后渲染的行；一轮的推理会随该回答第一行定型一起进入滚动历史，因此从那一刻起 Ctrl+O 不再能展开它。要看到更早那些轮的推理并不需要让滚动历史可改：另开一个全屏 transcript 视图、在备用屏幕上从 `TranscriptState` 重画，就能展开任意一轮，而不必触碰终端已经打印过的内容。
+- **滚动历史中的行不再变化**——Ctrl+E 只展开实时区域和切换之后渲染的行，永远不会改动已经打印出去的行。Ctrl+O 触及的正是那些行：它在备用屏幕上重画整段对话，而不是改写终端已经显示的内容。
+- **transcript 视图是快照**——它画的是打开那一刻的对话，因此视图开着时到达的新一轮要关掉再打开才能看到；视图开着时改变窗口大小也不会重新测量。
 - **一行只有写完才定型**——模型不带换行地持续书写的段落会一直留在实时区域，受 `streamMaxRows` 裁剪；未闭合的代码块同理压住其中的行，因为它们的渲染还依赖尚未到达的文本。
 - **通过 `dsh` 启动器运行**——以其他方式启动该 profile 会在激活时失败，因为只有启动器提供退出请求。
 - **需要终端**——管道输出会被拒绝；请使用 `--profile headless`。

@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/implemented/feature/2026-09-07-tui-settle-streamed-lines.md
-2026-09-07-tui-settle-streamed-lines.md: da6f41801139e89edf8f5a3f09163b4af9deed4f
-2026-09-07-tui-settle-streamed-lines.zh.md: 6fbb8b04f20dc9c4e95ed337c9a117d43658e9a3
+2026-09-07-tui-settle-streamed-lines.md: e8a634958ea42fa49e4580908bcb97733047adc7
+2026-09-07-tui-settle-streamed-lines.zh.md: b4f0a9762941e22f6eff309b9fce1f32a7662f9a

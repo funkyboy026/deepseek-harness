@@ -17,12 +17,26 @@ const BEGIN_SYNCHRONIZED_UPDATE = '\u001B[?2026h'
 /** Present everything written since the begin sequence. */
 const END_SYNCHRONIZED_UPDATE = '\u001B[?2026l'
 
+/**
+ * How long a task queued with `afterFrame` waits for a frame that never comes.
+ * Ink throttles its renders to 32ms, so two periods is long enough for a render
+ * it did schedule; past that the render produced no change to write, and the
+ * caller's next step must not be stranded behind it.
+ */
+const FRAME_WAIT_MS = 64
+
 /** A terminal stream whose frames reach the terminal whole. */
 export interface SynchronizedStdout {
   /** The stream to hand Ink in place of the real one. */
   stream: NodeJS.WriteStream
   /** Write the buffered frame through now; teardown paths call it before the process can exit. */
   flush: () => void
+  /**
+   * Run `task` once the frame being composed has reached the terminal, which
+   * is how a caller sequences a control sequence against a repaint it just
+   * triggered. Runs anyway once {@link FRAME_WAIT_MS} passes with no frame.
+   */
+  afterFrame: (task: () => void) => void
 }
 
 /**
@@ -33,13 +47,35 @@ export interface SynchronizedStdout {
 export function synchronizedStdout(target: NodeJS.WriteStream): SynchronizedStdout {
   let buffered: string[] = []
   let scheduled = false
+  let waiting: Array<{ task: () => void; timer: NodeJS.Timeout }> = []
+
+  const runWaiting = (): void => {
+    const due = waiting
+    waiting = []
+    for (const { task, timer } of due) {
+      clearTimeout(timer)
+      task()
+    }
+  }
 
   const flush = (): void => {
     scheduled = false
-    if (buffered.length === 0) return
-    const frame = buffered.join('')
-    buffered = []
-    target.write(`${BEGIN_SYNCHRONIZED_UPDATE}${frame}${END_SYNCHRONIZED_UPDATE}`)
+    if (buffered.length > 0) {
+      const frame = buffered.join('')
+      buffered = []
+      target.write(`${BEGIN_SYNCHRONIZED_UPDATE}${frame}${END_SYNCHRONIZED_UPDATE}`)
+    }
+    runWaiting()
+  }
+
+  const afterFrame = (task: () => void): void => {
+    const timer = setTimeout(() => {
+      waiting = waiting.filter(entry => entry.task !== task)
+      task()
+    }, FRAME_WAIT_MS)
+    // A pending frame must not hold the process open on its own account.
+    timer.unref()
+    waiting.push({ task, timer })
   }
 
   const write = (chunk: string | Uint8Array): boolean => {
@@ -63,5 +99,5 @@ export function synchronizedStdout(target: NodeJS.WriteStream): SynchronizedStdo
     },
   })
 
-  return { stream, flush }
+  return { stream, flush, afterFrame }
 }

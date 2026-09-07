@@ -65,7 +65,7 @@ export interface Streaming {
   /** How many leading lines of `text` are already in scrollback. */
   settledLines: number
   reasoning: string
-  /** Whether `reasoning` has gone to scrollback with the step's first settled part. */
+  /** Whether the reasoning seen so far has gone to scrollback with a settled part. */
   reasoningSettled: boolean
   /** Tool names announced by `tool-call-delta` chunks before their `tool/call` event. */
   pendingToolNames: string[]
@@ -182,7 +182,9 @@ function settle(state: TranscriptState, live: Streaming, seq: number): Transcrip
   return {
     ...state,
     completed: [...state.completed, item],
-    streaming: { ...live, settledLines, reasoningSettled: true },
+    // Only reasoning that actually went to scrollback is settled; a step whose
+    // reasoning arrives with the finished message has none to hold back yet.
+    streaming: { ...live, settledLines, reasoningSettled: live.reasoningSettled || live.reasoning !== '' },
   }
 }
 

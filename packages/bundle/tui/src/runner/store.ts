@@ -35,9 +35,28 @@ export type Dialog =
 /** How the terminal answers permission asks: prompt the human, or allow every ask without a dialog. */
 export type PermissionMode = 'ask' | 'bypass'
 
+/**
+ * What the terminal is showing.
+ *
+ * `blank` is the step between the other two: the live region paints nothing, so
+ * the screen the run is leaving keeps no rows that the screen it is entering
+ * would have to erase from a different cursor origin.
+ */
+export type Screen =
+  | { kind: 'main' }
+  | { kind: 'blank' }
+  | {
+    kind: 'transcript'
+    /** The whole conversation, painted once on entry. */
+    lines: readonly string[]
+    /** First visible row; the view clamps it against its own height. */
+    offset: number
+  }
+
 /** Everything the Ink tree renders. */
 export interface UiState {
   transcript: TranscriptState
+  screen: Screen
   permissionMode: PermissionMode
   dialogs: readonly Dialog[]
   status: 'idle' | 'running'
@@ -60,7 +79,7 @@ export class TuiStore {
    * @param permissionMode - the deployment's starting permission mode.
    */
   constructor(initial: TranscriptState, permissionMode: PermissionMode = 'ask') {
-    this.state = { transcript: initial, permissionMode, dialogs: [], status: 'idle', notice: undefined, expanded: false, commands: [] }
+    this.state = { transcript: initial, screen: { kind: 'main' }, permissionMode, dialogs: [], status: 'idle', notice: undefined, expanded: false, commands: [] }
   }
 
   /**
@@ -121,6 +140,25 @@ export class TuiStore {
     const dialogs = this.state.dialogs.filter(dialog => dialogId(dialog) !== id)
     if (dialogs.length === this.state.dialogs.length) return
     this.set({ ...this.state, dialogs })
+  }
+
+  /**
+   * Switch what the terminal shows. The caller sequences the alternate-screen
+   * escapes around this so each screen paints on the buffer it belongs to.
+   * @param screen - the screen to show.
+   */
+  setScreen(screen: Screen): void {
+    this.set({ ...this.state, screen })
+  }
+
+  /**
+   * Move the transcript window; a no-op on any other screen.
+   * @param offset - the new first visible row, clamped by the view.
+   */
+  scrollTranscript(offset: number): void {
+    const screen = this.state.screen
+    if (screen.kind !== 'transcript') return
+    this.set({ ...this.state, screen: { ...screen, offset: Math.max(0, offset) } })
   }
 
   /**

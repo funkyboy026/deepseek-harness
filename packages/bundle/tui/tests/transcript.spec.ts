@@ -97,6 +97,17 @@ describe('transcript fold', () => {
     expect(s.streaming).toBeUndefined()
   })
 
+  it('keeps reasoning that only the finished message carries, after text has already settled', () => {
+    let s = applyEvent(initialState, ev('turn/start', { turn: 1 }), noPresenters)
+    s = applyEvent(s, ev('assistant/chunk', { turn: 1, step: 1, chunk: { type: 'text-delta', index: 0, text: 'body line\n' } }), noPresenters)
+    s = applyEvent(s, ev('assistant/message', {
+      turn: 1,
+      step: 1,
+      message: { id: 'a', role: 'assistant', content: [{ type: 'reasoning', text: 'why' }, { type: 'text', text: 'body line\n' }], source: { kind: 'model', provider: 'p', model: 'm' } },
+    }), noPresenters)
+    expect(s.completed.some(item => item.kind === 'assistant' && item.reasoning === 'why')).toBe(true)
+  })
+
   it('holds an unterminated code fence back until it closes', () => {
     const delta = (text: string): SessionEvent => ev('assistant/chunk', { turn: 1, step: 1, chunk: { type: 'text-delta', index: 0, text } })
     let s = applyEvent(initialState, ev('turn/start', { turn: 1 }), noPresenters)
