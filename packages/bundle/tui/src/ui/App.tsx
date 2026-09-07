@@ -33,6 +33,8 @@ export interface AppProps {
   sessionId: string
   spinnerIntervalMs: number
   reasoningPreviewLines: number
+  /** Painted rows the streaming turn may occupy; `0` takes three quarters of the terminal. */
+  streamMaxRows: number
   onSubmit: (line: string) => void
   onCancel: () => void
   onExit: () => void
@@ -51,10 +53,10 @@ const BANNER_ROW: ScrollbackRow = { kind: 'banner', seq: -1 }
  * @returns the whole terminal UI.
  */
 export function App(props: AppProps): ReactElement {
-  const { store, model, cwd, sessionId, spinnerIntervalMs, reasoningPreviewLines, onSubmit, onCancel, onExit } = props
+  const { store, model, cwd, sessionId, spinnerIntervalMs, reasoningPreviewLines, streamMaxRows, onSubmit, onCancel, onExit } = props
   const state = useSyncExternalStore(listener => store.subscribe(listener), () => store.getSnapshot())
   // Node fills rows only for a TTY, which the TTY-shaped declared type does not say.
-  const { stdout }: { stdout: { rows?: number } } = useStdout()
+  const { stdout }: { stdout: { rows?: number; columns?: number } } = useStdout()
   const [history, setHistory] = useState<readonly string[]>([])
   const armed = useRef(false)
   const { transcript, dialogs, expanded, commands, notice } = state
@@ -79,17 +81,21 @@ export function App(props: AppProps): ReactElement {
   const rows: ScrollbackRow[] = [BANNER_ROW, ...transcript.completed]
   // Ink only repaints the screen once the live region is as tall as it, and it
   // compares against the same absent height on a stream that reports none, so an
-  // unknown height needs no tail.
+  // unknown height needs no clamp.
   const terminalRows = stdout.rows
-  const streamRows = terminalRows === undefined
+  const terminalColumns = stdout.columns
+  const clamp = terminalRows === undefined || terminalColumns === undefined
     ? undefined
-    : streamRowBudget({
-      rows: terminalRows,
-      reasoningPreviewLines,
-      todos: transcript.todos.length,
-      pendingTools: transcript.pendingTools.length,
-      announced: announced.length,
-    })
+    : {
+      rows: streamRowBudget({
+        rows: terminalRows,
+        maxRows: streamMaxRows,
+        todos: transcript.todos.length,
+        pendingTools: transcript.pendingTools.length,
+        announced: announced.length,
+      }),
+      columns: terminalColumns,
+    }
 
   return (
     <Box flexDirection="column">
@@ -110,7 +116,7 @@ export function App(props: AppProps): ReactElement {
             interrupted={false}
             expanded={expanded}
             previewLines={reasoningPreviewLines}
-            {...streamRows === undefined ? {} : { maxTextLines: streamRows }}
+            {...clamp === undefined ? {} : { clamp }}
           />
         </Box>
       )}

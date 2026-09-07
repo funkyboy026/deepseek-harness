@@ -61,6 +61,7 @@ The run banner above the first row carries the model route, workspace, and sessi
 | `prompt` | absent | First prompt, submitted once the agent is idle |
 | `spinnerIntervalMs` | `80` | Spinner frame period |
 | `reasoningPreviewLines` | `3` | Reasoning lines shown while collapsed |
+| `streamMaxRows` | `0` | Painted rows the streaming turn may occupy; `0` takes three quarters of the terminal |
 | `permissionMode` | `ask` | Starting mode; Shift+Tab cycles it |
 
 The bundle patch fills the first three from the `tuiStartup` provider. The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-tui) is the exhaustive source for every accepted field and its JSDoc.
@@ -89,7 +90,7 @@ After the Loader settles, `tui-runner` resolves the model route (flag or `agentD
 
 ### Rendering
 
-Every block is a `Text` node so wide glyphs such as `⏺` measure as part of their line. Enter is `key.return`, a lone `\n`, or a chunk ending in a newline: Ink names a line feed `enter`, and a cooked-mode terminal or a paste delivers the line as one chunk. Markdown `[label](url)` links and web-search sources print the label alone as an OSC 8 hyperlink, which Ink measures as zero width, so a long URL never widens a row. The editable line keeps its value and cursor in one text node: Ink 5 skips marking a text node dirty when React inserts it before an existing sibling, and the stale width wraps the line onto the frame around the prompt. While a turn streams, the live region shows only the trailing lines of the answer that fit, because Ink repaints the screen and reprints all of scrollback on any frame whose live region is as tall as the terminal; the settled turn reaches scrollback whole.
+Every block is a `Text` node so wide glyphs such as `⏺` measure as part of their line. Enter is `key.return`, a lone `\n`, or a chunk ending in a newline: Ink names a line feed `enter`, and a cooked-mode terminal or a paste delivers the line as one chunk. Markdown `[label](url)` links and web-search sources print the label alone as an OSC 8 hyperlink, which Ink measures as zero width, so a long URL never widens a row. The editable line keeps its value and cursor in one text node: Ink 5 skips marking a text node dirty when React inserts it before an existing sibling, and the stale width wraps the line onto the frame around the prompt. While a turn streams, the live region shows only the trailing rows of the answer that fit, because Ink repaints the screen and reprints all of scrollback on any frame whose live region is as tall as the terminal; the settled turn reaches scrollback whole. Rows are counted the way the terminal paints them: [`src/ui/visual-rows.ts`](src/ui/visual-rows.ts) wraps each line with the settings Ink's own renderer uses, so a paragraph that occupies four rows costs four. `streamMaxRows` holds the streaming turn below that ceiling as well; its `0` default takes three quarters of the screen, which binds only on a terminal tall enough for that share to fall below what the chrome already leaves. Ink paints a frame as an erase followed by a reprint, with nothing marking them as one update, so [`src/ui/synchronized-output.ts`](src/ui/synchronized-output.ts) buffers a tick's writes and wraps them in the synchronized-update mode (DEC private mode 2026); terminals without the mode ignore the private parameters and receive the same bytes.
 
 ### Source map
 
@@ -107,6 +108,8 @@ Every block is a `Text` node so wide glyphs such as `⏺` measure as part of the
 | [`src/ui/items/Item.tsx`](src/ui/items/Item.tsx) | Transcript rows: prompt, assistant text, tool cards, notices |
 | [`src/ui/hyperlink.ts`](src/ui/hyperlink.ts) | OSC 8 hyperlinks, folding a URL onto its label |
 | [`src/ui/live-budget.ts`](src/ui/live-budget.ts) | Streamed rows the live region can show without a screen repaint |
+| [`src/ui/visual-rows.ts`](src/ui/visual-rows.ts) | Row counting and clamping that match how the terminal wraps |
+| [`src/ui/synchronized-output.ts`](src/ui/synchronized-output.ts) | One Ink frame as one synchronized terminal write |
 | [`cordis.patch.yml`](cordis.patch.yml) | The terminal patch over `dsh-base` |
 | [`tests/pty.e2e.ts`](tests/pty.e2e.ts) | The real profile inside a pty over the mock LLM server (needs built `lib/`) |
 
@@ -151,6 +154,7 @@ These limits say when the terminal does not fit. They are current package constr
 - **Text input only** — no image attachments, mouse, or bracketed-paste handling beyond folding pasted newlines into spaces.
 - **One-shot approvals** — the approval seam has no `allow-always`; `bypass` mode is the only way to stop prompting.
 - **Scrollback rows are final** — Ctrl+O applies to the live region and to rows rendered after the toggle.
+- **A streaming turn repaints whole** — settled text reaches scrollback only when the turn ends, so every frame reprints the live region up to `streamMaxRows`. Committing finished paragraphs to `<Static>` as they settle would leave only the unfinished tail live.
 - **Runs through the `dsh` launcher** — booting the profile another way fails at activation because only the launcher provides the exit request.
 - **Needs a terminal** — piped stdout is refused; use `--profile headless`.
 

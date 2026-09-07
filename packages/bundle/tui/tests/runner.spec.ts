@@ -6,6 +6,7 @@ import type { Agent, AgentHandle, CreateAgentOptions, ResumeAgentOptions } from 
 import AgentDefaultModelConfig from '@deepseek-ai/dsh-agent-default-model'
 import SessionStore from '@deepseek-ai/dsh-session'
 import type { UserMessage } from '@deepseek-ai/dsh-session'
+import type { RenderOptions } from 'ink'
 import type { ReactElement } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { apply, internals } from '../src/index.ts'
@@ -101,7 +102,7 @@ async function bench(options: BenchOptions = {}) {
     props = tree.props as AppProps
     return { unmount }
   })
-  const config = (overrides: Partial<Config> = {}): Config => ({ spinnerIntervalMs: 80, reasoningPreviewLines: 3, permissionMode: 'ask', ...overrides })
+  const config = (overrides: Partial<Config> = {}): Config => ({ spinnerIntervalMs: 80, reasoningPreviewLines: 3, streamMaxRows: 0, permissionMode: 'ask', ...overrides })
   const rendered = async (): Promise<AppProps> => {
     for (let i = 0; i < 20 && props === undefined; i += 1) await tick()
     if (props === undefined) throw new Error(`the runner never rendered; stderr: ${err}`)
@@ -123,7 +124,7 @@ describe('tui-runner', () => {
 
   it('throws when the launcher provides no exit request', async () => {
     const ctx = new Context()
-    expect(() => { apply(ctx, { spinnerIntervalMs: 80, reasoningPreviewLines: 3, permissionMode: 'ask' }) }).toThrow(/ctx.appExit/)
+    expect(() => { apply(ctx, { spinnerIntervalMs: 80, reasoningPreviewLines: 3, streamMaxRows: 0, permissionMode: 'ask' }) }).toThrow(/ctx.appExit/)
   })
 
   it('creates an agent, mirrors its session feed, submits the initial prompt, and lists commands', async () => {
@@ -197,6 +198,26 @@ describe('tui-runner', () => {
     expect(exit.exits).toEqual([1])
   })
 
+  it('flushes the last frame to the real terminal as one synchronized write on exit', async () => {
+    const b = await bench()
+    const writes: string[] = []
+    internals.stdout = { isTTY: true, write: (chunk: string) => { writes.push(chunk); return true } } as unknown as NodeJS.WriteStream
+    let props: AppProps | undefined
+    let painted: NodeJS.WriteStream | undefined
+    internals.render = vi.fn((tree: ReactElement, options: RenderOptions) => {
+      props = tree.props as AppProps
+      painted = options.stdout
+      return { unmount: () => {} }
+    })
+    apply(b.ctx, b.config())
+    for (let index = 0; index < 20 && props === undefined; index += 1) await tick()
+    painted?.write('frame')
+    expect(writes).toEqual([])
+    props?.onExit()
+    await b.settled()
+    expect(writes).toEqual(['\u001B[?2026hframe\u001B[?2026l'])
+  })
+
   it('unmounts Ink when the plugin fiber unloads', async () => {
     const b = await bench()
     const fiber = await b.ctx.plugin({ name: 'tui-runner-under-test', apply: (inner: Context) => { apply(inner, b.config()) } })
@@ -233,7 +254,7 @@ describe('tui-runner', () => {
     bare.provide('appExit', (code: number) => { exits.push(code) })
     internals.stdout = { isTTY: true, write: () => true } as unknown as NodeJS.WriteStream
     internals.render = vi.fn()
-    apply(bare, { spinnerIntervalMs: 80, reasoningPreviewLines: 3, permissionMode: 'ask' })
+    apply(bare, { spinnerIntervalMs: 80, reasoningPreviewLines: 3, streamMaxRows: 0, permissionMode: 'ask' })
     await tick()
     await tick()
     expect(exits).toEqual([])

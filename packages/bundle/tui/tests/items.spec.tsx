@@ -5,6 +5,7 @@ import { visible } from './fixtures/visible.ts'
 import { describe, expect, it } from 'vitest'
 import type { TranscriptItem } from '../src/model/transcript.ts'
 import { unifiedLines } from '../src/ui/diff.ts'
+import { AssistantText } from '../src/ui/items/AssistantText.tsx'
 import { Item } from '../src/ui/items/Item.tsx'
 
 const show = (item: TranscriptItem, expanded = false): string =>
@@ -27,6 +28,29 @@ describe('transcript items', () => {
     expect(show({ kind: 'assistant', seq: 1, text: 'x', reasoning: 'l1\nl2\nl3', interrupted: false }, true)).toContain('l3')
     expect(show({ kind: 'assistant', seq: 1, text: 'x', reasoning: '', interrupted: false })).not.toContain('Thinking')
     expect(show({ kind: 'assistant', seq: 1, text: '', reasoning: 'l1\n\nl3', interrupted: false }, true)).toContain('l3')
+  })
+
+  it('a clamped turn spends its rows on the reasoning it shows and the tail of the body', () => {
+    const clamped = (reasoning: string, text: string, rows: number): string => render(
+      <AssistantText
+        reasoning={reasoning}
+        text={text}
+        interrupted={false}
+        expanded={false}
+        previewLines={2}
+        clamp={{ rows, columns: 40 }}
+      />,
+    ).lastFrame() ?? ''
+    // Every reasoning line is shown, so no overflow note takes a row from the body.
+    const whole = clamped('r1\nr2', 'b1\nb2\nb3', 8)
+    expect(whole).toContain('r2')
+    expect(whole).not.toContain('ctrl+o to expand')
+    expect(whole).toContain('b1')
+    // Reasoning beyond the preview costs its note, and the body keeps only its tail.
+    const held = clamped('r1\nr2\nr3', 'b1\nb2\nb3', 6)
+    expect(held).toContain('+1 lines (ctrl+o to expand)')
+    expect(held).toContain('b3')
+    expect(held).not.toContain('b1')
   })
 
   it('pending and completed terminal tool', () => {

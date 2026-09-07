@@ -8,6 +8,28 @@
 import { Box, Text } from 'ink'
 import type { ReactElement } from 'react'
 import { Markdown } from '../Markdown.tsx'
+import { fitRows, visualTail } from '../visual-rows.ts'
+
+/**
+ * Columns {@link Markdown} spends ahead of the body text: two for the `⏺ `/`  `
+ * lead, and two more for the widest block lead a clamped row can reparse into
+ * (a bullet's `• `, a code frame's indent).
+ */
+const BODY_LEAD_COLUMNS = 4
+
+/** Columns the reasoning preview spends on its own two-space lead. */
+const REASONING_LEAD_COLUMNS = 2
+
+/** The `✻ Thinking…` header, plus the `… +N lines` note whenever lines are held back. */
+const REASONING_HEADER_ROWS = 1
+
+/** Rows the body keeps whatever the reasoning preview asks for. */
+const MIN_BODY_ROWS = 1
+
+/** How much of the clamp the reasoning preview may take before the body's share. */
+function reasoningBudget(rows: number, hasOverflowNote: boolean): number {
+  return rows - REASONING_HEADER_ROWS - (hasOverflowNote ? 1 : 0) - MIN_BODY_ROWS
+}
 
 /** Props for {@link AssistantText}. */
 export interface AssistantTextProps {
@@ -19,32 +41,29 @@ export interface AssistantTextProps {
   /** Reasoning lines shown while collapsed. */
   previewLines: number
   /**
-   * Body lines to keep, counted from the end. The live region uses it so a
-   * growing answer cannot outgrow the terminal; scrollback rows pass nothing
-   * and show the whole body.
+   * Live-region clamp: the painted terminal rows this whole turn may occupy at
+   * `columns` wide, split between the reasoning preview and the tail of the
+   * body. Scrollback rows pass nothing and show everything.
    */
-  maxTextLines?: number
-}
-
-/**
- * @param text - the body.
- * @param max - lines to keep, counted from the end.
- * @returns the last `max` lines, or `text` when it is already shorter.
- */
-function tail(text: string, max: number): string {
-  const lines = text.split('\n')
-  return lines.length <= max ? text : lines.slice(lines.length - max).join('\n')
+  clamp?: { rows: number; columns: number }
 }
 
 /**
  * @param props - the assistant item and display state.
  * @returns the rendered turn.
  */
-export function AssistantText({ text, reasoning, interrupted, expanded, previewLines, maxTextLines }: AssistantTextProps): ReactElement {
+export function AssistantText({ text, reasoning, interrupted, expanded, previewLines, clamp }: AssistantTextProps): ReactElement {
   const lines = reasoning === '' ? [] : reasoning.split('\n')
-  const shown = expanded ? lines : lines.slice(0, previewLines)
+  const candidate = expanded ? lines : lines.slice(0, previewLines)
+  const fitted = clamp === undefined
+    ? { shown: candidate, rows: candidate.length }
+    : fitRows(candidate, reasoningBudget(clamp.rows, candidate.length < lines.length), clamp.columns - REASONING_LEAD_COLUMNS)
+  const shown = fitted.shown
   const hidden = lines.length - shown.length
-  const body = maxTextLines === undefined ? text : tail(text, maxTextLines)
+  const bodyRows = clamp === undefined
+    ? 0
+    : clamp.rows - (lines.length === 0 ? 0 : fitted.rows + REASONING_HEADER_ROWS + (hidden > 0 ? 1 : 0) + 1)
+  const body = clamp === undefined ? text : visualTail(text, bodyRows, clamp.columns - BODY_LEAD_COLUMNS)
   return (
     <Box flexDirection="column">
       {lines.length > 0 && (

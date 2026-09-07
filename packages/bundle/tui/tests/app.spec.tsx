@@ -25,6 +25,7 @@ async function mount(store = new TuiStore(initialState)) {
       sessionId="session-1"
       spinnerIntervalMs={1000}
       reasoningPreviewLines={2}
+      streamMaxRows={0}
       onSubmit={onSubmit}
       onCancel={onCancel}
       onExit={onExit}
