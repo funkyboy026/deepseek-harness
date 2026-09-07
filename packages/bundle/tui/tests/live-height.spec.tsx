@@ -84,6 +84,27 @@ describe('live region height', () => {
     expect(frame).not.toContain('line 40')
   })
 
+  it('settles the parts of one answer into scrollback without a blank line between them', async () => {
+    const writes = await stream(40, () => {}, index => `line ${String(index)}\n`)
+    const painted = writes.join('').replace(/\u001B\[[0-9;?]*[A-Za-z]/g, '')
+    // The part that opens the answer keeps its blank line and its `⏺` lead; a
+    // continued part joins the text above it, so nothing separates the two.
+    expect(painted).toMatch(/⏺ line 0/)
+    expect(painted).toMatch(/\n {2}line \d/)
+    expect(painted).not.toMatch(/\n[^\S\n]*\n[^\S\n]+line \d/)
+  })
+
+  it('hands reasoning to scrollback with the first settled part instead of repainting it', async () => {
+    const writes = await stream(40, (store) => {
+      store.applyEvent(ev('assistant/chunk', 2, { turn: 1, step: 1, chunk: { type: 'reasoning-delta', index: 0, text: 'weighing it' } }), noPresenters)
+    // The last delta has no newline, so the live region still holds it while the
+    // reasoning that opened the answer is already in scrollback.
+    }, index => index === 79 ? 'still writing' : `line ${String(index)}\n`)
+    const frames = writes.filter(frame => frame.includes('still writing'))
+    expect(frames.length).toBeGreaterThan(0)
+    expect(frames.at(-1)).not.toContain('Thinking…')
+  })
+
   it('leaves a tall terminal its last quarter for the rows above the answer', async () => {
     const writes = await stream(80, () => {})
     expect(tallestRepaint(writes)).toBeLessThanOrEqual(70)
