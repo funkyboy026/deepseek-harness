@@ -36,6 +36,7 @@ fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 40, 100, 0, 0))
 
 output = bytearray()
 step = 0
+seen = 0
 deadline = time.monotonic() + float(timeout_seconds)
 status = None
 while time.monotonic() < deadline:
@@ -49,8 +50,12 @@ while time.monotonic() < deadline:
             chunk = b""
         if chunk:
             output.extend(chunk)
-    while step < len(steps) and steps[step][0].encode() in output:
+    # Each marker must appear in output the previous step has not already seen,
+    # so a step waits for its own screen instead of matching text still on the
+    # buffer from an earlier one -- and so two keys never land in one read.
+    while step < len(steps) and steps[step][0].encode() in output[seen:]:
         os.write(fd, steps[step][1].encode())
+        seen = len(output)
         step += 1
     waited, candidate = os.waitpid(pid, os.WNOHANG)
     if waited == pid:
@@ -72,7 +77,7 @@ if actual_exit != 0:
 
 const ANSI = /\[[0-9;?]*[A-Za-z]|[()][A-Z0-9]/g
 
-async function runTuiPtySmoke(): Promise<string> {
+async function runTuiPtySmoke(): Promise<{ text: string; raw: string }> {
   const cwd = await mkdtemp(join(tmpdir(), 'dsh-tui-pty-'))
   const server = await startMockLlmServer({ sequence: ['success'], successText: 'Hello from mock', apiKey: 'mock-key' })
   try {
@@ -92,7 +97,10 @@ async function runTuiPtySmoke(): Promise<string> {
     const timeoutMs = 60_000
     const steps: Array<[string, string]> = [
       ['permissions: ask', 'say hi\r'],
-      ['Hello from mock', '\x04'],
+      // Ctrl+O opens the transcript on the alternate screen; q returns.
+      ['Hello from mock', '\x0f'],
+      ['q or esc to close', 'q'],
+      ['permissions: ask · shift+tab', '\x04'],
     ]
     const result = await execa('python3', [
       '-c',
@@ -116,7 +124,7 @@ async function runTuiPtySmoke(): Promise<string> {
     if (result.failed) {
       throw new Error(`dsh tui PTY driver exited ${String(result.exitCode)}. stdout:\n${result.stdout}\nstderr:\n${result.stderr}`)
     }
-    return result.stdout.replace(ANSI, '')
+    return { text: result.stdout.replace(ANSI, ''), raw: result.stdout }
   } finally {
     await server.close()
     await rm(cwd, { recursive: true, force: true })
@@ -124,8 +132,8 @@ async function runTuiPtySmoke(): Promise<string> {
 }
 
 describe.skipIf(process.platform === 'win32')('tui profile (real Loader tree in a PTY over the mock LLM)', () => {
-  it('renders the prompt, one assistant turn, and exits on Ctrl+D', async () => {
-    const output = await runTuiPtySmoke()
+  it('renders the prompt, one assistant turn, a transcript round trip, and exits on Ctrl+D', async () => {
+    const { text: output, raw } = await runTuiPtySmoke()
     expect(output).toContain('> say hi')
     expect(output).toContain('⏺ Hello from mock')
     expect(output).toContain('permissions: ask · shift+tab to cycle · ')
@@ -133,5 +141,10 @@ describe.skipIf(process.platform === 'win32')('tui profile (real Loader tree in 
     expect(output).toContain('✻ dsh')
     expect(output).toMatch(/session session-[0-9a-f-]+/)
     expect(output).toMatch(/↑\d+ ↓\d+/)
+    // The transcript view runs on the alternate screen and hands the terminal back.
+    expect(raw).toContain('\u001B[?1049h')
+    expect(raw).toContain('\u001B[?1049l')
+    expect(output).toContain('q or esc to close')
+    expect(raw.indexOf('q or esc to close')).toBeGreaterThan(raw.indexOf('\u001B[?1049h'))
   }, LOADER_SMOKE_TEST_TIMEOUT_MS + 60_000)
 })

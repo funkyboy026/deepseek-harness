@@ -218,6 +218,27 @@ describe('tui-runner', () => {
     expect(writes).toEqual(['\u001B[?2026hframe\u001B[?2026l'])
   })
 
+  it('writes the alternate-screen escape to the real terminal once the frame has landed', async () => {
+    const b = await bench()
+    const writes: string[] = []
+    internals.stdout = { isTTY: true, write: (chunk: string) => { writes.push(chunk); return true } } as unknown as NodeJS.WriteStream
+    let props: AppProps | undefined
+    internals.render = vi.fn((tree: ReactElement) => {
+      props = tree.props as AppProps
+      return { unmount: () => {} }
+    })
+    apply(b.ctx, b.config())
+    for (let index = 0; index < 20 && props === undefined; index += 1) await tick()
+    const order: string[] = []
+    props?.onAlternateScreen(true, () => { order.push('then') })
+    for (let index = 0; index < 60 && order.length === 0; index += 1) await tick()
+    expect(writes).toEqual(['\u001B[?1049h'])
+    expect(order).toEqual(['then'])
+    props?.onAlternateScreen(false, () => {})
+    for (let index = 0; index < 60 && writes.length < 2; index += 1) await tick()
+    expect(writes[1]).toBe('\u001B[?1049l')
+  })
+
   it('unmounts Ink when the plugin fiber unloads', async () => {
     const b = await bench()
     const fiber = await b.ctx.plugin({ name: 'tui-runner-under-test', apply: (inner: Context) => { apply(inner, b.config()) } })

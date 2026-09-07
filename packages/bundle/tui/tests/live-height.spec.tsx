@@ -1,12 +1,12 @@
 /** The live region stays shorter than the terminal, so Ink never repaints the whole screen. */
 
 import { render } from 'ink'
-import { EventEmitter } from 'node:events'
 import { describe, expect, it } from 'vitest'
 import { initialState } from '../src/model/transcript.ts'
 import { TuiStore } from '../src/runner/store.ts'
 import { App } from '../src/ui/App.tsx'
 import { ev } from './fixtures/events.ts'
+import { fakeStdin, fakeStdout } from './fixtures/streams.ts'
 
 /** Ink repaints the whole screen with this escape once the live region reaches `rows`. */
 const CLEAR_TERMINAL = '\u001B[2J'
@@ -24,34 +24,13 @@ function tallestRepaint(writes: readonly string[]): number {
 const tick = (): Promise<void> => new Promise(resolve => setTimeout(resolve, 80))
 const noPresenters = { call: () => undefined, result: () => undefined }
 
-/** A TTY-shaped sink that records every frame Ink writes. */
-function fakeStdout(rows: number): { stream: NodeJS.WriteStream; writes: string[] } {
-  const writes: string[] = []
-  const stream = Object.assign(new EventEmitter(), {
-    columns: 80,
-    rows,
-    isTTY: true,
-    write: (chunk: string) => { writes.push(chunk); return true },
-  })
-  return { stream: stream as unknown as NodeJS.WriteStream, writes }
-}
-
 describe('live region height', () => {
   async function stream(rows: number, load: (store: TuiStore) => void, line: (index: number) => string = index => `line ${String(index)}\n`, streamMaxRows = 0): Promise<string[]> {
     const store = new TuiStore(initialState)
     store.applyEvent(ev('turn/start', 1, { turn: 1 }), noPresenters)
     load(store)
     const { stream: stdout, writes } = fakeStdout(rows)
-    const stdin = Object.assign(new EventEmitter(), {
-      isTTY: true,
-      setRawMode: () => {},
-      ref: () => {},
-      unref: () => {},
-      read: () => null,
-      setEncoding: () => {},
-      resume: () => {},
-      pause: () => {},
-    })
+    const stdin = fakeStdin()
     const instance = render(
       <App
         store={store}
@@ -61,11 +40,12 @@ describe('live region height', () => {
         spinnerIntervalMs={1000}
         reasoningPreviewLines={2}
         streamMaxRows={streamMaxRows}
+        onAlternateScreen={() => {}}
         onSubmit={() => {}}
         onCancel={() => {}}
         onExit={() => {}}
       />,
-      { stdout, stdin: stdin as unknown as NodeJS.ReadStream, patchConsole: false, exitOnCtrlC: false },
+      { stdout, stdin, patchConsole: false, exitOnCtrlC: false },
     )
     for (let index = 0; index < 80; index += 1) {
       store.applyEvent(ev('assistant/chunk', 100 + index, { turn: 1, step: 1, chunk: { type: 'text-delta', index: 0, text: line(index) } }), noPresenters)

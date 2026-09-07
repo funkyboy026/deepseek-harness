@@ -3223,7 +3223,7 @@ export interface Config {
 export type PermissionMode = 'ask' | 'bypass'
 ```
 
-Source: [`packages/bundle/tui/src/index.ts:45`](../packages/bundle/tui/src/index.ts)
+Source: [`packages/bundle/tui/src/index.ts:51`](../packages/bundle/tui/src/index.ts)
 
 <a id="deepseek-aidsh-typert-loader"></a>
 

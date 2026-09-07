@@ -26,6 +26,7 @@ async function mount(store = new TuiStore(initialState)) {
       spinnerIntervalMs={1000}
       reasoningPreviewLines={2}
       streamMaxRows={0}
+      onAlternateScreen={() => {}}
       onSubmit={onSubmit}
       onCancel={onCancel}
       onExit={onExit}
@@ -97,7 +98,7 @@ describe('<App/>', () => {
     stdin.write('\x1b[A')
     await tick()
     expect(lastFrame()).toContain('> hi')
-    stdin.write('\x0f')
+    stdin.write('\x05')
     await tick()
     expect(store.getSnapshot().expanded).toBe(true)
     stdin.write('\x1b[Z')
@@ -132,6 +133,7 @@ describe('handleKey', () => {
       cancel: () => { calls.push('cancel') },
       exit: () => { calls.push('exit') },
       toggleExpanded: () => { calls.push('expand') },
+      openTranscript: () => { calls.push('transcript') },
       cyclePermissionMode: () => { calls.push('cycle') },
       notice: (text) => { calls.push(`notice:${String(text)}`) },
     }
@@ -142,7 +144,8 @@ describe('handleKey', () => {
   it.each([
     ['shift+tab cycles the permission mode', '', { ...plain, tab: true, shift: true }, { ...idle, ctrlCArmed: true }, ['cycle'], false],
     ['plain tab is inert', '', { ...plain, tab: true }, idle, [], false],
-    ['ctrl+o toggles', 'o', { ctrl: true, escape: false }, idle, ['expand'], false],
+    ['ctrl+o opens the transcript view', 'o', { ctrl: true, escape: false }, idle, ['transcript'], false],
+    ['ctrl+e expands in place', 'e', { ctrl: true, escape: false }, idle, ['expand'], false],
     ['ctrl+d exits', 'd', { ctrl: true, escape: false }, idle, ['exit'], false],
     ['ctrl+c cancels a running turn', 'c', { ctrl: true, escape: false }, { ...idle, running: true }, ['cancel'], false],
     ['first idle ctrl+c arms', 'c', { ctrl: true, escape: false }, idle, [`notice:${CTRL_C_NOTICE}`], true],
