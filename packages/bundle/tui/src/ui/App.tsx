@@ -1,9 +1,9 @@
 /**
  * The Ink root: the run banner and completed transcript rows go to terminal
  * scrollback through `<Static>`, one blank line apart; the live region
- * re-renders the streaming assistant text, pending tool cards, spinner, todo
- * list, the head dialog, the prompt, and the status line from one external
- * store.
+ * re-renders the streaming assistant text, pending tool cards, todo list, the
+ * head dialog, the prompt, and the status line, with the running turn's
+ * spinner, from one external store.
  * @module @deepseek-ai/dsh-tui/src/ui/App
  */
 
@@ -23,7 +23,6 @@ import { ToolCard } from './items/ToolCard.tsx'
 import { PromptInput } from './PromptInput.tsx'
 import { QuestionDialog } from './QuestionDialog.tsx'
 import { renderToLines } from './render-to-lines.ts'
-import { Spinner } from './Spinner.tsx'
 import { clampTranscriptOffset, TranscriptScreen, transcriptWindowRows } from './TranscriptScreen.tsx'
 import { streamRowBudget } from './live-budget.ts'
 import { StatusLine } from './StatusLine.tsx'
@@ -179,7 +178,8 @@ export function App(props: AppProps): ReactElement {
         <TranscriptScreen lines={screen.lines} offset={screen.offset} rows={viewRows} />
       )}
       {screen.kind === 'main' && streaming !== undefined && (live !== '' || (streaming.reasoning !== '' && !streaming.reasoningSettled)) && (
-        <Box marginTop={1}>
+        // A continued part joins the settled part above it, as it will in scrollback.
+        <Box marginTop={streaming.settledLines > 0 ? 0 : 1}>
           <AssistantText
             text={live}
             reasoning={streaming.reasoningSettled ? '' : streaming.reasoning}
@@ -199,11 +199,6 @@ export function App(props: AppProps): ReactElement {
       {screen.kind === 'main' && announced.length > 0 && (
         <Box flexDirection="column" marginTop={1}>
           {announced.map(name => <Text key={name} dimColor>⏺ {name}…</Text>)}
-        </Box>
-      )}
-      {screen.kind === 'main' && running && startedAt !== undefined && (
-        <Box marginTop={1}>
-          <Spinner intervalMs={spinnerIntervalMs} startedAt={startedAt} verb={verb} />
         </Box>
       )}
       {screen.kind === 'main' && transcript.todos.length > 0 && (
@@ -243,6 +238,7 @@ export function App(props: AppProps): ReactElement {
             usage={transcript.usage}
             notice={notice}
             permissionMode={state.permissionMode}
+            spinner={running && startedAt !== undefined ? { intervalMs: spinnerIntervalMs, startedAt, verb } : undefined}
           />
         </Box>
       )}

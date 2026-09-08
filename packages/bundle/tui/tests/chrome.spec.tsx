@@ -34,15 +34,26 @@ describe('<Spinner/>', () => {
 
 describe('<StatusLine/>', () => {
   it('prints the mode, its hint, the model, tokens, and an optional notice', () => {
-    const frame = render(<StatusLine model="deepseek/chat" usage={{ input: 12, output: 3 }} notice="careful" permissionMode="ask" />).lastFrame() ?? ''
-    expect(frame).toContain('permissions: ask')
-    expect(frame).toContain('deepseek/chat')
-    expect(frame).toContain('shift+tab to cycle')
-    expect(frame).toContain('↑12 ↓3')
+    const frame = render(<StatusLine model="deepseek/chat" usage={{ input: 12345, output: 3 }} notice="careful" permissionMode="ask" spinner={undefined} />).lastFrame() ?? ''
+    expect(frame).toContain('permissions: ask · shift+tab to cycle')
     expect(frame).toContain('careful')
-    const bypass = render(<StatusLine model="m" usage={{ input: 0, output: 0 }} notice={undefined} permissionMode="bypass" />).lastFrame() ?? ''
+    // The model and the counts sit flush right, each count one space past its arrow and grouped by thousands.
+    const status = frame.split('\n').at(-1) ?? ''
+    expect(status).toMatch(/deepseek\/chat · ↑ 12,345  ↓ 3$/)
+    expect(status.length).toBe(100 - 2)
+    const bypass = render(<StatusLine model="m" usage={{ input: 0, output: 0 }} notice={undefined} permissionMode="bypass" spinner={undefined} />).lastFrame() ?? ''
     expect(bypass).not.toContain('careful')
     expect(bypass).toContain('⏵⏵ bypass permissions on')
+  })
+
+  it('shows the running turn\'s spinner in place of the mode hint, keeping the bypass warning', () => {
+    const spinner = { intervalMs: 1000, startedAt: 0, verb: 'Working', now: () => 3000 }
+    const ask = render(<StatusLine model="m" usage={{ input: 0, output: 0 }} notice={undefined} permissionMode="ask" spinner={spinner} />).lastFrame() ?? ''
+    expect(ask).toContain('Working… (3s · esc to interrupt)')
+    expect(ask).not.toContain('shift+tab to cycle')
+    expect(ask).not.toContain('bypass')
+    const bypass = render(<StatusLine model="m" usage={{ input: 0, output: 0 }} notice={undefined} permissionMode="bypass" spinner={spinner} />).lastFrame() ?? ''
+    expect(bypass).toContain('Working… (3s · esc to interrupt) · ⏵⏵ bypass permissions on')
   })
 })
 

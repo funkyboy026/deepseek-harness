@@ -12,10 +12,10 @@
 
 /**
  * Live rows the assistant turn never gets: the blank line above it, the
- * spinner, the prompt frame with its own blank line, the status line and its
- * notice row, and one row of slack that keeps the region under the screen.
+ * prompt frame with its own blank line, the status line and its notice row,
+ * and one row of slack that keeps the region under the screen.
  */
-const CHROME_ROWS = 10
+const CHROME_ROWS = 8
 
 /** The assistant turn keeps at least this much, however short the terminal. */
 const MIN_STREAM_ROWS = 2
