@@ -51,7 +51,7 @@ function mount(rows: number | null = 20): { store: TuiStore; stdin: FakeStdin; w
       onExit={() => { exits += 1 }}
       onAlternateScreen={(active, then) => {
         painted.afterFrame(() => {
-          raw.write(active ? ENTER_ALTERNATE_SCREEN : LEAVE_ALTERNATE_SCREEN)
+          painted.switchScreen(active)
           then()
         })
       }}

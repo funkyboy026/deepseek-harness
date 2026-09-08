@@ -96,11 +96,12 @@ async function runTuiPtySmoke(): Promise<{ text: string; raw: string }> {
     })
     const timeoutMs = 60_000
     const steps: Array<[string, string]> = [
-      ['permissions: ask', 'say hi\r'],
+      // Markers match raw bytes, so each stays inside one styled span.
+      ['shift+tab to cycle', 'say hi\r'],
       // Ctrl+O opens the transcript on the alternate screen; q returns.
       ['Hello from mock', '\x0f'],
       ['q or esc to close', 'q'],
-      ['permissions: ask · shift+tab', '\x04'],
+      ['shift+tab to cycle', '\x04'],
     ]
     const result = await execa('python3', [
       '-c',
@@ -136,11 +137,11 @@ describe.skipIf(process.platform === 'win32')('tui profile (real Loader tree in 
     const { text: output, raw } = await runTuiPtySmoke()
     expect(output).toContain('> say hi')
     expect(output).toContain('⏺ Hello from mock')
-    expect(output).toContain('permissions: ask · shift+tab to cycle · ')
+    expect(output).toContain('permissions: ask · shift+tab to cycle')
     // The banner holds the run's fixed facts; the status line holds the moving ones.
     expect(output).toContain('✻ dsh')
     expect(output).toMatch(/session session-[0-9a-f-]+/)
-    expect(output).toMatch(/↑\d+ ↓\d+/)
+    expect(output).toMatch(/↑ [\d,]+  ↓ [\d,]+/)
     // The transcript view runs on the alternate screen and hands the terminal back.
     expect(raw).toContain('\u001B[?1049h')
     expect(raw).toContain('\u001B[?1049l')

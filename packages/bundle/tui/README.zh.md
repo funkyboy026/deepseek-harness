@@ -9,7 +9,7 @@ kind: "package-bundle"
 
 ## 概述
 
-`dsh-tui` 与一个 dsh agent 打开交互式终端对话——没有 GUI、没有服务器、没有浏览器。输入 `dsh --profile tui` 就得到 Claude Code 风格的 REPL：流式助手文本、取自各工具自身展示的 `⏺`/`⎿` 工具卡片、带耗时的 spinner、权限提示、ask-user 提问、斜杠命令，以及用 `--resume` 继续持久化会话。滚动历史以一段运行横幅开头，每一行之间空一行，输入框有自己的边框。已完成的行滚入终端历史；只有当前轮次、对话框、输入框和状态行会重绘。主要边界：每进程一个 agent、仅文本输入、stdout 必须是终端。
+`dsh-tui` 与一个 dsh agent 打开交互式终端对话——没有 GUI、没有服务器、没有浏览器。输入 `dsh --profile tui` 就得到 Claude Code 风格的 REPL：流式助手文本、取自各工具自身展示的 `⏺`/`⎿` 工具卡片、带耗时的 spinner、权限提示、ask-user 提问、斜杠命令，以及用 `--resume` 继续持久化会话。滚动历史以一段运行横幅开头，每一行之间空一行，输入框有自己的边框。对话填满屏幕之后输入框始终停在底行：帧变矮时在其上方补空行，而不是画到更高的位置，区域再次增高时立刻回收这些空行。已完成的行滚入终端历史；只有当前轮次、对话框、输入框和状态行会重绘。主要边界：每进程一个 agent、仅文本输入、stdout 必须是终端。
 
 ## 目录
 
@@ -54,7 +54,7 @@ dsh --profile tui --resume session-abc --model deepseek/deepseek-chat
 
 在 transcript 视图内：↑ / ↓ 或 `j` / `k` 移动一行，PgUp / PgDn / Space 翻页，`g` / `G` 跳到两端，`q`、Esc 或 Ctrl+O 返回对话。
 
-首行之上的运行横幅承载模型路由、工作区和会话 id；输入框下方的状态行显示权限模式、它的切换提示、模型路由和 token 计数。处于 `bypass` 时显示 `⏵⏵ bypass permissions on`，该 agent 的每次审批都不弹框直接放行；审计事件照常记录。
+首行之上的运行横幅承载模型路由、工作区和会话 id；输入框下方的状态行左侧在一轮进行中显示 spinner、已用秒数和中断提示，轮次之间则显示权限模式和它的切换提示，右侧靠右对齐显示模型路由和按千位分组的 token 计数（`↑` 输入、`↓` 输出）。处于 `bypass` 时两种情况下都会附带 `⏵⏵ bypass permissions on`，该 agent 的每次审批都不弹框直接放行；审计事件照常记录。
 
 ### 设置
 
@@ -94,7 +94,7 @@ Loader 就绪后，`tui-runner` 解析模型路由（flag 或 `agentDefaultModel
 
 ### 渲染
 
-每个块都是 `Text` 节点，使 `⏺` 这类宽字形作为所在行的一部分参与测量。Enter 按 `key.return`、单独的 `\n` 或以换行结尾的输入块识别：Ink 把换行符命名为 `enter`，而 cooked 模式的终端或一次粘贴会把整行作为一个块送达。Markdown 的 `[label](url)` 链接和网页搜索来源只打印标签，并包在 OSC 8 超链接里，Ink 把该转义序列按零宽度测量，因此长 URL 不会撑宽某一行。可编辑行把值和光标放在同一个文本节点里：Ink 5 在 React 把文本节点插到已有兄弟节点之前时不会标脏，过期的宽度会把该行折到输入框边框上。一轮流式输出期间，[`src/model/transcript.ts`](src/model/transcript.ts) 会在每一行写完时把它定型进 `<Static>`，因此实时区域只持有仍在书写的那一行，其重绘代价与回答长度和终端高度都无关。恢复会话时日志会重放每一个增量，因此 `foldEvents` 把每个回答已定型的各部分重新拼回一行。仍留在实时区域的内容依然要裁剪，因为只要某一帧的实时区域和终端一样高，Ink 就会重刷整屏并重新打印全部滚动历史。行数按终端实际绘制的方式计量：[`src/ui/visual-rows.ts`](src/ui/visual-rows.ts) 用 Ink 渲染器自身的参数折行，因此占四行的段落就计四行。`streamMaxRows` 还把流式回合压在该上限之下；其 `0` 默认值取屏幕的四分之三，只有当终端高到让该份额低于外围框架已经留下的空间时，它才起约束作用。Ink 绘制一帧的方式是先擦除再重印，两者之间没有任何标记说明它们属于同一次更新，因此 [`src/ui/synchronized-output.ts`](src/ui/synchronized-output.ts) 会缓冲一个 tick 内的写入，并用同步更新模式（DEC 私有模式 2026）包裹；不支持该模式的终端会忽略这些私有参数，收到的字节与此前一致。
+每个块都是 `Text` 节点，使 `⏺` 这类宽字形作为所在行的一部分参与测量。Enter 按 `key.return`、单独的 `\n` 或以换行结尾的输入块识别：Ink 把换行符命名为 `enter`，而 cooked 模式的终端或一次粘贴会把整行作为一个块送达。Markdown 的 `[label](url)` 链接和网页搜索来源只打印标签，并包在 OSC 8 超链接里，Ink 把该转义序列按零宽度测量，因此长 URL 不会撑宽某一行。可编辑行把值和光标放在同一个文本节点里：Ink 5 在 React 把文本节点插到已有兄弟节点之前时不会标脏，过期的宽度会把该行折到输入框边框上。一轮流式输出期间，[`src/model/transcript.ts`](src/model/transcript.ts) 会在每一行写完时把它定型进 `<Static>`，因此实时区域只持有仍在书写的那一行，其重绘代价与回答长度和终端高度都无关。恢复会话时日志会重放每一个增量，因此 `foldEvents` 把每个回答已定型的各部分重新拼回一行。仍留在实时区域的内容依然要裁剪，因为只要某一帧的实时区域和终端一样高，Ink 就会重刷整屏并重新打印全部滚动历史。行数按终端实际绘制的方式计量：[`src/ui/visual-rows.ts`](src/ui/visual-rows.ts) 用 Ink 渲染器自身的参数折行，因此占四行的段落就计四行。`streamMaxRows` 还把流式回合压在该上限之下；其 `0` 默认值取屏幕的四分之三，只有当终端高到让该份额低于外围框架已经留下的空间时，它才起约束作用。Ink 绘制一帧的方式是先擦除再重印，两者之间没有任何标记说明它们属于同一次更新，因此 [`src/ui/synchronized-output.ts`](src/ui/synchronized-output.ts) 会缓冲一个 tick 内的写入，并用同步更新模式（DEC 私有模式 2026）包裹；不支持该模式的终端会忽略这些私有参数，收到的字节与此前一致。持有整个 tick 还让 [`src/ui/frame-anchor.ts`](src/ui/frame-anchor.ts) 得以把帧的底边留在终端底行：Ink 向上擦掉上一帧，再从擦除停下的位置打印下一帧，所以更矮的帧会停在更高处；光标到过底行之后，锚定会在这样的帧上方补回它少掉的行，并加宽下一次擦除把这些行收回。
 
 ### 源码地图
 
@@ -114,7 +114,8 @@ Loader 就绪后，`tui-runner` 解析模型路由（flag 或 `agentDefaultModel
 | [`src/ui/line-edit.ts`](src/ui/line-edit.ts) | 按字形簇的光标移动与编辑，两个可编辑行共用 |
 | [`src/ui/live-budget.ts`](src/ui/live-budget.ts) | 实时区域在不触发整屏重刷的前提下能显示的流式行数 |
 | [`src/ui/visual-rows.ts`](src/ui/visual-rows.ts) | 与终端折行方式一致的行计量与裁剪 |
-| [`src/ui/synchronized-output.ts`](src/ui/synchronized-output.ts) | 把一帧 Ink 输出作为一次同步终端写入，并提供屏幕切换所依据的帧回调 |
+| [`src/ui/synchronized-output.ts`](src/ui/synchronized-output.ts) | 把一帧 Ink 输出作为一次同步终端写入，负责屏幕切换，并提供切换所依据的帧回调 |
+| [`src/ui/frame-anchor.ts`](src/ui/frame-anchor.ts) | 屏幕填满后让帧的底边始终停在终端底行的补白 |
 | [`src/ui/TranscriptScreen.tsx`](src/ui/TranscriptScreen.tsx) | 全屏 transcript 的滚动窗口 |
 | [`src/ui/render-to-lines.ts`](src/ui/render-to-lines.ts) | 不经终端把组件树绘制成行，供该窗口使用 |
 | [`cordis.patch.yml`](cordis.patch.yml) | 叠加在 `dsh-base` 之上的终端 patch |
@@ -164,6 +165,7 @@ runner 不向请求前缀添加任何内容；它只是把用户消息送入组�
 - **滚动历史中的行不再变化**——Ctrl+T 只展开实时区域和切换之后渲染的行，永远不会改动已经打印出去的行。Ctrl+O 触及的正是那些行：它在备用屏幕上重画整段对话，而不是改写终端已经显示的内容。
 - **transcript 视图是快照**——它画的是打开那一刻的对话，因此视图开着时到达的新一轮要关掉再打开才能看到；视图开着时改变窗口大小也不会重新测量。
 - **一行只有写完才定型**——模型不带换行地持续书写的段落会一直留在实时区域，受 `streamMaxRows` 裁剪；未闭合的代码块同理压住其中的行，因为它们的渲染还依赖尚未到达的文本。
+- **区域变矮时会露出补白**——屏幕填满后，一轮进行中关闭的对话框会在正在书写的那一行上方留下等量空行，直到回答或下一张工具卡片填满它们。终端无法把滚动历史拉回来，让输入框停在原行的代价就是这段空白；轮次结束不付这个代价，因为 spinner 位于状态行内。
 - **通过 `dsh` 启动器运行**——以其他方式启动该 profile 会在激活时失败，因为只有启动器提供退出请求。
 - **需要终端**——管道输出会被拒绝；请使用 `--profile headless`。
 

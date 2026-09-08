@@ -1,5 +1,6 @@
 /**
- * Batches each Ink frame into one synchronized terminal write.
+ * Batches each Ink frame into one synchronized terminal write, anchored to the
+ * bottom of the screen.
  *
  * Ink paints a frame by erasing the live region and printing it again, as
  * separate writes with nothing telling the terminal they belong together. A
@@ -8,14 +9,26 @@
  * writes and wrapping them in the synchronized-update mode (DEC private mode
  * 2026) makes the terminal present the frame at once; terminals without the
  * mode ignore the unknown private parameters and see the same bytes as before.
+ * Having the whole tick in hand also lets `frame-anchor` pad a frame that got
+ * shorter, so the prompt stays on the bottom row. The alternate-screen switch
+ * goes through here as well, because the anchor must leave that screen's
+ * frames alone and pick the main screen up where it left it.
  * @module @deepseek-ai/dsh-tui/src/ui/synchronized-output
  */
+
+import { INITIAL_ANCHOR, anchorFrame } from './frame-anchor.ts'
 
 /** Hold the terminal's presentation until the matching end sequence. */
 const BEGIN_SYNCHRONIZED_UPDATE = '\u001B[?2026h'
 
 /** Present everything written since the begin sequence. */
 const END_SYNCHRONIZED_UPDATE = '\u001B[?2026l'
+
+/** Save the cursor and switch to the alternate screen buffer, cleared. */
+const ENTER_ALTERNATE_SCREEN = '\u001B[?1049h'
+
+/** Switch back to the main screen buffer and restore the cursor. */
+const LEAVE_ALTERNATE_SCREEN = '\u001B[?1049l'
 
 /**
  * How long a task queued with `afterFrame` waits for a frame that never comes.
@@ -37,6 +50,12 @@ export interface SynchronizedStdout {
    * triggered. Runs anyway once {@link FRAME_WAIT_MS} passes with no frame.
    */
   afterFrame: (task: () => void) => void
+  /**
+   * Switch between the main and the alternate screen, after the frame that
+   * emptied the screen being left. Frames on the alternate screen are written
+   * as Ink paints them; the main screen's anchoring resumes on return.
+   */
+  switchScreen: (alternate: boolean) => void
 }
 
 /**
@@ -48,6 +67,8 @@ export function synchronizedStdout(target: NodeJS.WriteStream): SynchronizedStdo
   let buffered: string[] = []
   let scheduled = false
   let waiting: Array<{ task: () => void; timer: NodeJS.Timeout }> = []
+  let anchor = INITIAL_ANCHOR
+  let alternate = false
 
   const runWaiting = (): void => {
     const due = waiting
@@ -61,11 +82,23 @@ export function synchronizedStdout(target: NodeJS.WriteStream): SynchronizedStdo
   const flush = (): void => {
     scheduled = false
     if (buffered.length > 0) {
-      const frame = buffered.join('')
+      const chunks = buffered
       buffered = []
+      let frame = chunks.join('')
+      if (!alternate) {
+        const anchored = anchorFrame(chunks, anchor, target.rows)
+        anchor = anchored.state
+        frame = anchored.output
+      }
       target.write(`${BEGIN_SYNCHRONIZED_UPDATE}${frame}${END_SYNCHRONIZED_UPDATE}`)
     }
     runWaiting()
+  }
+
+  const switchScreen = (next: boolean): void => {
+    flush()
+    alternate = next
+    target.write(next ? ENTER_ALTERNATE_SCREEN : LEAVE_ALTERNATE_SCREEN)
   }
 
   const afterFrame = (task: () => void): void => {
@@ -99,5 +132,5 @@ export function synchronizedStdout(target: NodeJS.WriteStream): SynchronizedStdo
     },
   })
 
-  return { stream, flush, afterFrame }
+  return { stream, flush, afterFrame, switchScreen }
 }

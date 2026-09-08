@@ -47,7 +47,9 @@ describe('<App/>', () => {
     expect(lastFrame()).toContain('Thinking…')
     expect(lastFrame()).toContain('cwd     /w')
     expect(lastFrame()).toContain('session session-1')
-    expect(lastFrame()).toContain('permissions: ask · shift+tab to cycle · p/m')
+    // While the turn runs, the status line carries the spinner instead of the mode hint.
+    expect(lastFrame()).toMatch(/· Thinking… \(\d+s · esc to interrupt\) +p\/m · ↑ 0  ↓ 0/)
+    expect(lastFrame()).not.toContain('shift+tab to cycle')
     store.applyEvent(ev('assistant/chunk', 4, { turn: 1, step: 1, chunk: { type: 'tool-call-delta', index: 1, id: 'c', name: 'bash', argumentsDelta: '' } }), noPresenters)
     await tick()
     expect(lastFrame()).toContain('⏺ bash…')

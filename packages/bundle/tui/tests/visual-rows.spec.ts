@@ -58,7 +58,7 @@ describe('streamRowBudget', () => {
   })
 
   it('yields to the other live blocks when they leave less than the ceiling', () => {
-    expect(streamRowBudget({ rows: 40, maxRows: 30, todos: 3, pendingTools: 2, announced: 0 })).toBe(20)
+    expect(streamRowBudget({ rows: 40, maxRows: 30, todos: 3, pendingTools: 2, announced: 0 })).toBe(22)
   })
 
   it('keeps a floor however short the terminal', () => {

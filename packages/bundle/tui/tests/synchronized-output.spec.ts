@@ -87,3 +87,39 @@ describe('synchronized stdout', () => {
     expect(seen).toEqual(['resize'])
   })
 })
+
+describe('screen switch', () => {
+  const ENTER = '\u001B[?1049h'
+  const LEAVE = '\u001B[?1049l'
+  /** `eraseLines(count)`: the erase Ink writes before a frame of `count - 1` rows. */
+  const erase = (count: number): string => '\u001B[2K\u001B[1A'.repeat(count - 1) + '\u001B[2K\u001B[G'
+
+  it('writes the escape after the frame it was called behind', () => {
+    const { stream, writes } = target()
+    const synced = synchronizedStdout(stream)
+    synced.stream.write('blank\n')
+    synced.switchScreen(true)
+    expect(writes).toEqual([`${BEGIN}blank\n${END}`, ENTER])
+  })
+
+  it('leaves frames on the alternate screen alone and anchors the main screen again on return', async () => {
+    const { stream, writes } = target()
+    const synced = synchronizedStdout(stream)
+    // Fill the 24-row screen so the anchor engages.
+    synced.stream.write('row\n'.repeat(30))
+    await settle()
+    synced.switchScreen(true)
+    // A full-screen transcript, then the blank frame that precedes leaving: a shrink, but not padded.
+    synced.stream.write(`${erase(31)}${'view\n'.repeat(24)}`)
+    await settle()
+    synced.stream.write(`${erase(25)}\n`)
+    await settle()
+    expect(writes.at(-1)).toBe(`${BEGIN}${erase(25)}\n${END}`)
+    synced.switchScreen(false)
+    expect(writes.at(-1)).toBe(LEAVE)
+    // Back on the main screen, the shorter frame that replaces the earlier 30 rows is padded up to them.
+    synced.stream.write(`${erase(31)}prompt\n`)
+    await settle()
+    expect(writes.at(-1)).toBe(`${BEGIN}${erase(31)}${'\n'.repeat(29)}prompt\n${END}`)
+  })
+})
