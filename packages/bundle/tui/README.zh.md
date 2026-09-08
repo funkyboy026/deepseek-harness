@@ -54,7 +54,7 @@ dsh --profile tui --resume session-abc --model deepseek/deepseek-chat
 | ← / →、Ctrl+A / Ctrl+E | 移动光标，跳到行首或行尾 |
 | Shift+Tab | 在权限模式 `ask` 与 `bypass` 之间循环 |
 | y / Enter、n / Esc | 对权限提示允许一次或拒绝 |
-| ↑ / ↓、Space、`o`、Enter、Esc | 在提问对话框中移动、切换（多选）、输入自定义答案、确认或跳过 |
+| ↑ / ↓、Space、`o`、Enter、Esc | 在提问对话框中移动、切换（多选）、输入自定义答案、确认或跳过；不提供选项的问题直接停在文本行上，此时 Esc 表示跳过 |
 | ↑ / ↓ 或 `j` / `k`、Enter、Esc | 在 `/resume` 选择器中移动、继续高亮的会话或取消 |
 
 在 transcript 视图内：↑ / ↓ 或 `j` / `k` 移动一行，PgUp / PgDn / Space 翻页，`g` / `G` 跳到两端，`q`、Esc 或 Ctrl+O 返回对话。
@@ -97,6 +97,10 @@ Loader 就绪后，`tui-runner` 解析模型路由（flag 或 `agentDefaultModel
 
 [`src/runner/interaction.ts`](src/runner/interaction.ts) 注册一个 `approval/request` 和一个 `user-questions/request` waterfall 监听器。其他 agent 的请求用 `next()` 交给下游；本 runner 自己的请求变成 store 上的 FIFO 对话框，abort 时撤回（`cancelled` / `ASK_ABORTED`），插件卸载时全部按取消结算。处于 `bypass` 时审批监听器不弹框直接回答 `allowed-once`。bundle patch 在这里而不是在 `dsh-base` 里挂载 `dsh-tool-ask-user`，因为终端是唯一自带人类应答者的 base 系界面：headless、acp 和 sdk 继承到的将是一个每次调用都以 `NO_PROVIDER` 收场的工具。
 
+### Markdown
+
+[`src/ui/markdown-blocks.ts`](src/ui/markdown-blocks.ts) 解析终端能画的那个子集——围栏代码、ATX 标题、带嵌套层级和任务框的有序与无序项、块引用、GFM 竖线表格、分隔线和段落；行内 `**粗体**`、`*斜体*`、`~~删除线~~`、`` `代码` `` 和链接。它同时拥有 `unsettledFrom`，因为"一行能否在下一行到达之前就打印"是这套语法的事实、而不是流式传输的事实：围栏和表格都要靠尚未写出的文本才能渲染，而表格的列宽取决于最宽的那个单元格，所以任何一行迟到的数据行都会重写此前的每一行。以 `|` 开头的行也会被扣住一行，因为正在写的那一行才决定它是表头还是段落。
+
 ### 渲染
 
 每个块都是 `Text` 节点，使 `⏺` 这类宽字形作为所在行的一部分参与测量。Enter 按 `key.return`、单独的 `\n` 或以换行结尾的输入块识别：Ink 把换行符命名为 `enter`，而 cooked 模式的终端或一次粘贴会把整行作为一个块送达。Markdown 的 `[label](url)` 链接和网页搜索来源只打印标签，并包在 OSC 8 超链接里，Ink 把该转义序列按零宽度测量，因此长 URL 不会撑宽某一行。可编辑行把值和光标放在同一个文本节点里：Ink 5 在 React 把文本节点插到已有兄弟节点之前时不会标脏，过期的宽度会把该行折到输入框边框上。一轮流式输出期间，[`src/model/transcript.ts`](src/model/transcript.ts) 会在每一行写完时把它定型进 `<Static>`，因此实时区域只持有仍在书写的那一行，其重绘代价与回答长度和终端高度都无关。恢复会话时日志会重放每一个增量，因此 `foldEvents` 把每个回答已定型的各部分重新拼回一行。仍留在实时区域的内容依然要裁剪，因为只要某一帧的实时区域和终端一样高，Ink 就会重刷整屏并重新打印全部滚动历史。行数按终端实际绘制的方式计量：[`src/ui/visual-rows.ts`](src/ui/visual-rows.ts) 用 Ink 渲染器自身的参数折行，因此占四行的段落就计四行。`streamMaxRows` 还把流式回合压在该上限之下；其 `0` 默认值取屏幕的四分之三，只有当终端高到让该份额低于外围框架已经留下的空间时，它才起约束作用。Ink 绘制一帧的方式是先擦除再重印，两者之间没有任何标记说明它们属于同一次更新，因此 [`src/ui/synchronized-output.ts`](src/ui/synchronized-output.ts) 会缓冲一个 tick 内的写入，并用同步更新模式（DEC 私有模式 2026）包裹；不支持该模式的终端会忽略这些私有参数，收到的字节与此前一致。持有整个 tick 还让 [`src/ui/frame-anchor.ts`](src/ui/frame-anchor.ts) 得以把帧的底边留在终端底行：Ink 向上擦掉上一帧，再从擦除停下的位置打印下一帧，所以更矮的帧会停在更高处；光标到过底行之后，锚定会在这样的帧上方补回它少掉的行，并加宽下一次擦除把这些行收回。
@@ -116,6 +120,8 @@ Loader 就绪后，`tui-runner` 解析模型路由（flag 或 `agentDefaultModel
 | [`src/runner/keys.ts`](src/runner/keys.ts) | 全局按键表 |
 | [`src/ui/App.tsx`](src/ui/App.tsx) | Static 滚动历史加实时区域 |
 | [`src/ui/items/Item.tsx`](src/ui/items/Item.tsx) | transcript 行：prompt、助手文本、工具卡片、提示 |
+| [`src/ui/markdown-blocks.ts`](src/ui/markdown-blocks.ts) | Markdown 语法，以及其中哪些构造必须等待下一行 |
+| [`src/ui/Markdown.tsx`](src/ui/Markdown.tsx) | 这些块的 Ink 渲染：列表、引用、表格、分隔线、代码 |
 | [`src/ui/hyperlink.ts`](src/ui/hyperlink.ts) | OSC 8 超链接，把 URL 折叠到标签上 |
 | [`src/ui/ResumeDialog.tsx`](src/ui/ResumeDialog.tsx) | `/resume` 选择器：在一窗会话上移动的光标 |
 | [`src/ui/relative-age.ts`](src/ui/relative-age.ts) | 选择器显示的粗粒度会话年龄 |
@@ -174,7 +180,9 @@ runner 不向请求前缀添加任何内容；它只是把用户消息送入组�
 - **审批仅一次性放行**——审批 seam 没有 `allow-always`；`bypass` 模式是停止提示的唯一方式。
 - **滚动历史中的行不再变化**——Ctrl+T 只展开实时区域和切换之后渲染的行，永远不会改动已经打印出去的行。Ctrl+O 触及的正是那些行：它在备用屏幕上重画整段对话，而不是改写终端已经显示的内容。
 - **transcript 视图是快照**——它画的是打开那一刻的对话，因此视图开着时到达的新一轮要关掉再打开才能看到；视图开着时改变窗口大小也不会重新测量。
-- **一行只有写完才定型**——模型不带换行地持续书写的段落会一直留在实时区域，受 `streamMaxRows` 裁剪；未闭合的代码块同理压住其中的行，因为它们的渲染还依赖尚未到达的文本。
+- **一行只有写完才定型**——模型不带换行地持续书写的段落会一直留在实时区域，受 `streamMaxRows` 裁剪；未闭合的代码块和尚未结束的表格同理压住其中的行，因为它们的渲染还依赖尚未到达的文本。
+- **不渲染数学公式**——`$…$` 和 `$$…$$` 以作者写下的 LaTeX 原样抵达终端。终端无法比肩浏览器的排版：它只有一种字号，因此上标无法缩小；它按整格定位，因此任何东西都无法只抬升一行的一部分。Web 界面通过 KaTeX 渲染公式（见 [`dsh-client-ui-primitives`](../../client/ui-primitives/README.zh.md)）。
+- **分隔线固定 40 列**——渲染器画的是行而不是弹性盒子，因此 `---` 无法铺满终端的实际宽度。
 - **区域变矮时会露出补白**——屏幕填满后，一轮进行中关闭的对话框会在正在书写的那一行上方留下等量空行，直到回答或下一张工具卡片填满它们。终端无法把滚动历史拉回来，让输入框停在原行的代价就是这段空白；轮次结束不付这个代价，因为 spinner 位于状态行内。
 - **通过 `dsh` 启动器运行**——以其他方式启动该 profile 会在激活时失败，因为只有启动器提供退出请求。
 - **需要终端**——管道输出会被拒绝；请使用 `--profile headless`。

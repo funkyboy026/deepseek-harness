@@ -4,7 +4,8 @@
  * loop and renders as an assistant row; Ctrl+D exits 0. A second launch over
  * the same home continues that session through `/resume`. A scripted
  * `ask_user_question` call proves the composed tool reaches the dialog and its
- * answer reaches the next model request.
+ * answer reaches the next model request, and a scripted answer proves its
+ * Markdown reaches the terminal drawn rather than as its markup.
  */
 
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
@@ -241,6 +242,37 @@ describe.skipIf(process.platform === 'win32')('tui profile (real Loader tree in 
         }),
       },
       // The title request would otherwise race the turn for the scripted tool call.
+      homePatch: '- id: session-title-llm\n  disabled: true\n',
+    })
+  }, LOADER_SMOKE_TEST_TIMEOUT_MS + 120_000)
+
+  it('draws an answer\'s table and list the way the renderer lays them out', async () => {
+    await withTuiSmoke(async (drive) => {
+      const run = await drive([
+        ['shift+tab to cycle', 'show me the formula\r'],
+        // The quote is the answer's last row; its text is one styled span.
+        ['quoted', '\x04'],
+      ])
+      expect(run.text).toContain('┌──────────────┬─────────┐')
+      expect(run.text).toContain('│ string-width │ 7.2.0   │')
+      expect(run.text).toContain('1. first')
+      expect(run.text).toContain('  ◦ nested')
+      expect(run.text).toContain('▌ quoted')
+    }, {
+      mock: {
+        successText: [
+          '| package | version |',
+          '|:--------|:--------|',
+          '| ink | 5.1.1 |',
+          '| string-width | 7.2.0 |',
+          '',
+          '1. first',
+          '  - nested',
+          '',
+          '> quoted',
+        ].join('\n'),
+      },
+      // The title request would otherwise consume the scripted answer.
       homePatch: '- id: session-title-llm\n  disabled: true\n',
     })
   }, LOADER_SMOKE_TEST_TIMEOUT_MS + 120_000)
