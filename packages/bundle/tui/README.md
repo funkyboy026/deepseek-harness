@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`dsh-tui` opens an interactive terminal conversation with one dsh agent — no GUI, no server, no browser. Type `dsh --profile tui` and you get a Claude-Code-style REPL: streaming assistant text, `⏺`/`⎿` tool cards drawn from each tool's own presentation, a spinner with elapsed time, permission prompts, ask-user questions, slash commands, and `--resume` or `/resume` for a persisted session. A run banner opens the scrollback, every row stands one blank line apart, and the prompt sits in its own frame. Once the conversation has filled the screen the prompt keeps the bottom row: a frame that gets shorter is padded above instead of drawn higher up, and the padding is reclaimed as soon as the region grows. An answer reaches the terminal's history line by line as it streams, so it can be scrolled back to, copied, and searched before the turn ends; only the line still being written, the dialogs, the prompt, and the status line redraw. Ctrl+O opens a full-screen transcript on the alternate screen, where every turn's reasoning and full tool output can be scrolled through and the conversation below is restored untouched on exit. The main boundaries: one agent per process, text input only, and a terminal on stdout.
+`dsh-tui` opens an interactive terminal conversation with one dsh agent — no GUI, no server, no browser. Type `dsh --profile tui` and you get a Claude-Code-style REPL: streaming assistant text, `⏺`/`⎿` tool cards drawn from each tool's own presentation, a spinner with elapsed time, permission prompts, `ask_user_question` dialogs, slash commands, and `--resume` or `/resume` for a persisted session. A run banner opens the scrollback, every row stands one blank line apart, and the prompt sits in its own frame. Once the conversation has filled the screen the prompt keeps the bottom row: a frame that gets shorter is padded above instead of drawn higher up, and the padding is reclaimed as soon as the region grows. An answer reaches the terminal's history line by line as it streams, so it can be scrolled back to, copied, and searched before the turn ends; only the line still being written, the dialogs, the prompt, and the status line redraw. Ctrl+O opens a full-screen transcript on the alternate screen, where every turn's reasoning and full tool output can be scrolled through and the conversation below is restored untouched on exit. The main boundaries: one agent per process, text input only, and a terminal on stdout.
 
 ## Table of Contents
 
@@ -95,7 +95,7 @@ After the Loader settles, `tui-runner` resolves the model route (flag or `agentD
 
 ### Interaction
 
-[`src/runner/interaction.ts`](src/runner/interaction.ts) registers one `approval/request` and one `user-questions/request` waterfall listener. Requests from other agents delegate with `next()`; the runner's own become FIFO dialogs on the store, withdrawn on abort (`cancelled` / `ASK_ABORTED`) and settled as cancelled when the plugin unloads. Under `bypass` the approval listener answers `allowed-once` without a dialog.
+[`src/runner/interaction.ts`](src/runner/interaction.ts) registers one `approval/request` and one `user-questions/request` waterfall listener. Requests from other agents delegate with `next()`; the runner's own become FIFO dialogs on the store, withdrawn on abort (`cancelled` / `ASK_ABORTED`) and settled as cancelled when the plugin unloads. Under `bypass` the approval listener answers `allowed-once` without a dialog. The bundle patch mounts `dsh-tool-ask-user` here rather than in `dsh-base`, because the terminal is the only base-backed surface carrying a human answerer: headless, acp, and sdk would inherit a tool whose every call ends in `NO_PROVIDER`.
 
 ### Rendering
 
@@ -126,7 +126,7 @@ Every block is a `Text` node so wide glyphs such as `⏺` measure as part of the
 | [`src/ui/frame-anchor.ts`](src/ui/frame-anchor.ts) | Padding that keeps a frame's bottom on the terminal's bottom row once the screen is full |
 | [`src/ui/TranscriptScreen.tsx`](src/ui/TranscriptScreen.tsx) | The full-screen transcript's scrolling window |
 | [`src/ui/render-to-lines.ts`](src/ui/render-to-lines.ts) | Painting a tree to rows without a terminal, for that window |
-| [`cordis.patch.yml`](cordis.patch.yml) | The terminal patch over `dsh-base` |
+| [`cordis.patch.yml`](cordis.patch.yml) | The terminal patch over `dsh-base`, including the `ask_user_question` tool row |
 | [`tests/pty.e2e.ts`](tests/pty.e2e.ts) | The real profile inside a pty over the mock LLM server, launched twice so `/resume` continues the first run (needs built `lib/`) |
 
 ### Invariant ownership

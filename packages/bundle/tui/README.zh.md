@@ -9,7 +9,7 @@ kind: "package-bundle"
 
 ## 概述
 
-`dsh-tui` 与一个 dsh agent 打开交互式终端对话——没有 GUI、没有服务器、没有浏览器。输入 `dsh --profile tui` 就得到 Claude Code 风格的 REPL：流式助手文本、取自各工具自身展示的 `⏺`/`⎿` 工具卡片、带耗时的 spinner、权限提示、ask-user 提问、斜杠命令，以及用 `--resume` 或 `/resume` 继续持久化会话。滚动历史以一段运行横幅开头，每一行之间空一行，输入框有自己的边框。对话填满屏幕之后输入框始终停在底行：帧变矮时在其上方补空行，而不是画到更高的位置，区域再次增高时立刻回收这些空行。已完成的行滚入终端历史；只有当前轮次、对话框、输入框和状态行会重绘。主要边界：每进程一个 agent、仅文本输入、stdout 必须是终端。
+`dsh-tui` 与一个 dsh agent 打开交互式终端对话——没有 GUI、没有服务器、没有浏览器。输入 `dsh --profile tui` 就得到 Claude Code 风格的 REPL：流式助手文本、取自各工具自身展示的 `⏺`/`⎿` 工具卡片、带耗时的 spinner、权限提示、`ask_user_question` 对话框、斜杠命令，以及用 `--resume` 或 `/resume` 继续持久化会话。滚动历史以一段运行横幅开头，每一行之间空一行，输入框有自己的边框。对话填满屏幕之后输入框始终停在底行：帧变矮时在其上方补空行，而不是画到更高的位置，区域再次增高时立刻回收这些空行。已完成的行滚入终端历史；只有当前轮次、对话框、输入框和状态行会重绘。主要边界：每进程一个 agent、仅文本输入、stdout 必须是终端。
 
 ## 目录
 
@@ -95,7 +95,7 @@ Loader 就绪后，`tui-runner` 解析模型路由（flag 或 `agentDefaultModel
 
 ### 交互
 
-[`src/runner/interaction.ts`](src/runner/interaction.ts) 注册一个 `approval/request` 和一个 `user-questions/request` waterfall 监听器。其他 agent 的请求用 `next()` 交给下游；本 runner 自己的请求变成 store 上的 FIFO 对话框，abort 时撤回（`cancelled` / `ASK_ABORTED`），插件卸载时全部按取消结算。处于 `bypass` 时审批监听器不弹框直接回答 `allowed-once`。
+[`src/runner/interaction.ts`](src/runner/interaction.ts) 注册一个 `approval/request` 和一个 `user-questions/request` waterfall 监听器。其他 agent 的请求用 `next()` 交给下游；本 runner 自己的请求变成 store 上的 FIFO 对话框，abort 时撤回（`cancelled` / `ASK_ABORTED`），插件卸载时全部按取消结算。处于 `bypass` 时审批监听器不弹框直接回答 `allowed-once`。bundle patch 在这里而不是在 `dsh-base` 里挂载 `dsh-tool-ask-user`，因为终端是唯一自带人类应答者的 base 系界面：headless、acp 和 sdk 继承到的将是一个每次调用都以 `NO_PROVIDER` 收场的工具。
 
 ### 渲染
 
@@ -126,7 +126,7 @@ Loader 就绪后，`tui-runner` 解析模型路由（flag 或 `agentDefaultModel
 | [`src/ui/frame-anchor.ts`](src/ui/frame-anchor.ts) | 屏幕填满后让帧的底边始终停在终端底行的补白 |
 | [`src/ui/TranscriptScreen.tsx`](src/ui/TranscriptScreen.tsx) | 全屏 transcript 的滚动窗口 |
 | [`src/ui/render-to-lines.ts`](src/ui/render-to-lines.ts) | 不经终端把组件树绘制成行，供该窗口使用 |
-| [`cordis.patch.yml`](cordis.patch.yml) | 叠加在 `dsh-base` 之上的终端 patch |
+| [`cordis.patch.yml`](cordis.patch.yml) | 叠加在 `dsh-base` 之上的终端 patch，含 `ask_user_question` 工具行 |
 | [`tests/pty.e2e.ts`](tests/pty.e2e.ts) | 在 pty 内对接 mock LLM 服务器运行真实 profile，启动两次以便 `/resume` 继续第一次运行（需要已构建的 `lib/`） |
 
 ### 不变式归属

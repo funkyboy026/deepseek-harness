@@ -19,6 +19,14 @@
     - id: code-runtime
       name: '@deepseek-ai/dsh-code-runtime-worker-thread'
 
+    # The model-facing question tool. The row rides here rather than in
+    # dsh-base because the terminal is the only base-backed surface that
+    # answers `user-questions/request`: headless, acp, and sdk would inherit a
+    # tool whose every call ends in NO_PROVIDER. The Web surface composes the
+    # same tool per agent preset.
+    - id: tool-ask-user
+      name: '@deepseek-ai/dsh-tool-ask-user'
+
     - id: tui-startup
       name: '@deepseek-ai/dsh-tui/startup'
 
