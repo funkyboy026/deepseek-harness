@@ -27,9 +27,10 @@ import type { Instance, RenderOptions } from 'ink'
 import { createElement } from 'react'
 import type { ReactElement } from 'react'
 import { bindPresenters } from './model/tool-view.ts'
-import { foldEvents } from './model/transcript.ts'
+import { foldEvents, initialState } from './model/transcript.ts'
 import { submitLine } from './runner/input.ts'
 import { mountInteraction } from './runner/interaction.ts'
+import { mountResumeCommand } from './runner/resume.ts'
 import { TuiStore } from './runner/store.ts'
 import type { PermissionMode } from './runner/store.ts'
 import { App } from './ui/App.tsx'
@@ -113,20 +114,49 @@ function selectModel(ctx: Context, flag: string | undefined): ModelSelection {
   return { provider, model }
 }
 
+/** The Agent the terminal shows, with everything bound to it that a switch has to unbind. */
+interface Attached {
+  handle: AgentHandle
+  agent: Agent
+  /** The registry for line routing, or `undefined` in a deployment without commands. */
+  commands: Context['commands'] | undefined
+  /** Unbind the feed, the answerers, and the roster refresh; pending dialogs settle as cancelled. */
+  close: () => void
+}
+
 /**
- * Publish the slash-command roster to the store and keep it fresh, when the
- * deployment composes a command registry at all.
+ * Show one Agent: fold its log into the store, mirror its session feed and
+ * running status, answer its approvals and questions, and keep its command
+ * roster fresh when the deployment composes a command registry at all.
  * @param ctx - plugin context.
- * @param agent - the agent whose effective command view is listed.
- * @param store - the UI store receiving the roster.
- * @returns the registry for line routing, or `undefined` without one.
+ * @param tools - the tool registry presenters are bound through.
+ * @param store - the UI store the Agent is shown on.
+ * @param handle - the Agent and its disposer.
+ * @returns the bindings, closed before the next Agent is attached.
  */
-function wireCommands(ctx: Context, agent: Agent, store: TuiStore): Context['commands'] | undefined {
+function attach(ctx: Context, tools: Context['tools'], store: TuiStore, handle: AgentHandle): Attached {
+  const agent = handle.agent
+  const presenters = bindPresenters(tools, agent)
+  store.openSession(foldEvents(agent.session.snapshotEvents(), presenters))
+  const disposers: Array<() => unknown> = []
+  disposers.push(ctx.effect(() => ctx.on('session/event', (session, event) => {
+    if (session !== agent.session) return
+    store.applyEvent(event, presenters)
+    if (event.type === 'turn/start') store.setStatus('running')
+    if (event.type === 'turn/end') store.setStatus('idle')
+  }), 'tui: session feed'))
+  disposers.push(mountInteraction(ctx, agent, store))
   const commands = ctx.get('commands')
-  if (commands === undefined) return undefined
-  store.setCommands(commands.list(agent))
-  ctx.effect(() => ctx.on('commands/change', () => { store.setCommands(commands.list(agent)) }), 'tui: command roster')
-  return commands
+  if (commands !== undefined) {
+    store.setCommands(commands.list(agent))
+    disposers.push(ctx.effect(() => ctx.on('commands/change', () => { store.setCommands(commands.list(agent)) }), 'tui: command roster'))
+  }
+  return {
+    handle,
+    agent,
+    commands,
+    close: () => { for (const dispose of disposers) void dispose() },
+  }
 }
 
 /**
@@ -153,22 +183,13 @@ async function run(ctx: Context, config: Config, io: TuiIo): Promise<void> {
   const agentOptions = { provider: selection.provider, model: selection.model }
   // This bundle composes no preset roster, so the model-facing rows sit in the
   // host plane and the agent reads them from the global layer.
-  const handle: AgentHandle = config.resume === undefined
+  const initial: AgentHandle = config.resume === undefined
     ? await agents.create({ sessionId: brandString<SessionId>(`session-${randomUUID()}`), meta: { cwd: process.cwd() }, agentOptions, setup })
     : await agents.resume({ resumeSessionId: brandString<SessionId>(config.resume), agentOptions, setup })
-  const agent: Agent = handle.agent
 
-  const presenters = bindPresenters(tools, agent)
-  const store = new TuiStore(foldEvents(agent.session.snapshotEvents(), presenters), config.permissionMode)
-  ctx.effect(() => ctx.on('session/event', (session, event) => {
-    if (session !== agent.session) return
-    store.applyEvent(event, presenters)
-    if (event.type === 'turn/start') store.setStatus('running')
-    if (event.type === 'turn/end') store.setStatus('idle')
-  }), 'tui: session feed')
-  mountInteraction(ctx, agent, store)
-
-  const commands = wireCommands(ctx, agent, store)
+  const store = new TuiStore(initialState, config.permissionMode)
+  const handoff = mountResumeCommand(ctx, { store, agentOptions, setup })
+  let current = attach(ctx, tools, store, initial)
 
   let exiting = false
   const ink: { instance?: Pick<Instance, 'unmount'> } = {}
@@ -179,40 +200,73 @@ async function run(ctx: Context, config: Config, io: TuiIo): Promise<void> {
     ink.instance?.unmount()
     painted.flush()
   }
+  ctx.effect(() => closeInk, 'tui: ink instance')
   const shutdown = async (): Promise<void> => {
     if (exiting) return
     exiting = true
-    await sessions.flush(agent.session)
+    await sessions.flush(current.agent.session)
     closeInk()
-    await handle.dispose()
+    await current.handle.dispose()
     io.exit(0)
   }
 
-  ink.instance = io.render(createElement(App, {
-    store,
-    model: `${selection.provider}/${selection.model}`,
-    cwd: agent.session.header.cwd ?? process.cwd(),
-    sessionId: agent.id,
-    spinnerIntervalMs: config.spinnerIntervalMs,
-    reasoningPreviewLines: config.reasoningPreviewLines,
-    streamMaxRows: config.streamMaxRows,
-    onSubmit: (line) => { void submitLine({ agent, commands, store }, line).catch((error: unknown) => { fail(io, error) }) },
-    onCancel: () => { agent.cancel({ kind: 'user' }) },
-    onExit: () => { void shutdown().catch((error: unknown) => { fail(io, error) }) },
-    // The escape goes out after the frame that emptied the screen being left,
-    // so neither buffer keeps rows the other would repaint over.
-    onAlternateScreen: (active, then) => {
-      painted.afterFrame(() => {
-        painted.switchScreen(active)
-        then()
-      })
-    },
-  }), { stdout: painted.stream, stdin: io.stdin, exitOnCtrlC: false })
-  ctx.effect(() => closeInk, 'tui: ink instance')
+  const model = `${selection.provider}/${selection.model}`
+  const mount = (): void => {
+    ink.instance = io.render(createElement(App, {
+      store,
+      model,
+      cwd: current.agent.session.header.cwd ?? process.cwd(),
+      sessionId: current.agent.id,
+      spinnerIntervalMs: config.spinnerIntervalMs,
+      reasoningPreviewLines: config.reasoningPreviewLines,
+      streamMaxRows: config.streamMaxRows,
+      onSubmit: (line) => { enqueue(() => submit(line)) },
+      onCancel: () => { current.agent.cancel({ kind: 'user' }) },
+      onExit: () => { void shutdown().catch((error: unknown) => { fail(io, error) }) },
+      // The escape goes out after the frame that emptied the screen being left,
+      // so neither buffer keeps rows the other would repaint over.
+      onAlternateScreen: (active, then) => {
+        painted.afterFrame(() => {
+          painted.switchScreen(active)
+          then()
+        })
+      },
+    }), { stdout: painted.stream, stdin: io.stdin, exitOnCtrlC: false })
+  }
+
+  // The Ink instance that painted the session being left is unmounted before
+  // the screen is cleared, so no later frame of it erases rows that are gone;
+  // the fresh instance starts its scrollback from the top of the empty screen.
+  const switchTo = async (next: AgentHandle): Promise<void> => {
+    const previous = current
+    previous.close()
+    ink.instance?.unmount()
+    painted.clearScreen()
+    current = attach(ctx, tools, store, next)
+    mount()
+    await sessions.flush(previous.agent.session)
+    await previous.handle.dispose()
+  }
+  // A command that opened another session settles on the session being left
+  // (its `command/done` lands there) before the terminal switches.
+  const submit = async (line: string): Promise<void> => {
+    await submitLine({ agent: current.agent, commands: current.commands, store }, line)
+    const next = handoff.take()
+    if (next !== undefined) await switchTo(next)
+  }
+  // Submissions run one after another, so a line typed during a switch reaches
+  // the session the switch opened rather than the one it closed.
+  let queue: Promise<void> = Promise.resolve()
+  const enqueue = (task: () => Promise<void>): void => {
+    queue = queue.then(task).catch((error: unknown) => { fail(io, error) })
+  }
+
+  mount()
 
   if (config.prompt !== undefined) {
-    await agent.whenIdle()
-    await submitLine({ agent, commands, store }, config.prompt)
+    const prompt = config.prompt
+    await current.agent.whenIdle()
+    enqueue(() => submit(prompt))
   }
 }
 

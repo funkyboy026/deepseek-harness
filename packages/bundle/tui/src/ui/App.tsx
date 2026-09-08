@@ -22,6 +22,7 @@ import { Item } from './items/Item.tsx'
 import { ToolCard } from './items/ToolCard.tsx'
 import { PromptInput } from './PromptInput.tsx'
 import { QuestionDialog } from './QuestionDialog.tsx'
+import { ResumeDialog } from './ResumeDialog.tsx'
 import { renderToLines } from './render-to-lines.ts'
 import { clampTranscriptOffset, TranscriptScreen, transcriptWindowRows } from './TranscriptScreen.tsx'
 import { streamRowBudget } from './live-budget.ts'
@@ -220,6 +221,11 @@ export function App(props: AppProps): ReactElement {
       {screen.kind === 'main' && dialog?.kind === 'question' && (
         <Box marginTop={1}>
           <QuestionDialog question={dialog.question} onAnswer={(answer) => { dialog.question.resolve(answer) }} />
+        </Box>
+      )}
+      {screen.kind === 'main' && dialog?.kind === 'resume' && (
+        <Box marginTop={1}>
+          <ResumeDialog picker={dialog.picker} onPick={(id) => { dialog.picker.resolve(id) }} />
         </Box>
       )}
       {screen.kind === 'main' && (

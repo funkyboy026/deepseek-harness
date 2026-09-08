@@ -9,7 +9,7 @@ kind: "package-bundle"
 
 ## 概述
 
-`dsh-tui` 与一个 dsh agent 打开交互式终端对话——没有 GUI、没有服务器、没有浏览器。输入 `dsh --profile tui` 就得到 Claude Code 风格的 REPL：流式助手文本、取自各工具自身展示的 `⏺`/`⎿` 工具卡片、带耗时的 spinner、权限提示、ask-user 提问、斜杠命令，以及用 `--resume` 继续持久化会话。滚动历史以一段运行横幅开头，每一行之间空一行，输入框有自己的边框。对话填满屏幕之后输入框始终停在底行：帧变矮时在其上方补空行，而不是画到更高的位置，区域再次增高时立刻回收这些空行。已完成的行滚入终端历史；只有当前轮次、对话框、输入框和状态行会重绘。主要边界：每进程一个 agent、仅文本输入、stdout 必须是终端。
+`dsh-tui` 与一个 dsh agent 打开交互式终端对话——没有 GUI、没有服务器、没有浏览器。输入 `dsh --profile tui` 就得到 Claude Code 风格的 REPL：流式助手文本、取自各工具自身展示的 `⏺`/`⎿` 工具卡片、带耗时的 spinner、权限提示、ask-user 提问、斜杠命令，以及用 `--resume` 或 `/resume` 继续持久化会话。滚动历史以一段运行横幅开头，每一行之间空一行，输入框有自己的边框。对话填满屏幕之后输入框始终停在底行：帧变矮时在其上方补空行，而不是画到更高的位置，区域再次增高时立刻回收这些空行。已完成的行滚入终端历史；只有当前轮次、对话框、输入框和状态行会重绘。主要边界：每进程一个 agent、仅文本输入、stdout 必须是终端。
 
 ## 目录
 
@@ -37,6 +37,10 @@ dsh --profile tui --resume session-abc --model deepseek/deepseek-chat
 
 `--resume <session-id>` 继续一个持久化会话，并在第一个 prompt 之前把完整日志折叠进 transcript；`--model <provider/model>` 覆盖部署默认模型，未知 provider 会立即报错。`dsh --profile tui --help` 打印命令帮助后退出，不打开任何东西。非 TTY 的 stdout 会被拒绝并提示改用 `--profile headless`。
 
+### 继续另一个会话
+
+`/resume` 按最新在前列出本工作区的其他顶层会话，每行显示它的标题，从未有过标题的则显示 id；Enter 继续高亮的那个，Esc 保留当前会话。`/resume <session-id>` 跳过选择器。两者在一轮进行中都会拒绝。随后终端擦掉屏幕和滚动历史，打印新的运行横幅，并像 `--resume` 那样把选中的日志折叠进来，模型路由不变；被离开的会话会 flush 并释放，其他进程于是可以打开它。命令及其结果记录在被离开的会话上。持久化打不开的会话，或已在别处打开的会话，会让对话停在原地，并在命令下方显示失败原因。
+
 ### 按键
 
 | 按键 | 效果 |
@@ -51,6 +55,7 @@ dsh --profile tui --resume session-abc --model deepseek/deepseek-chat
 | Shift+Tab | 在权限模式 `ask` 与 `bypass` 之间循环 |
 | y / Enter、n / Esc | 对权限提示允许一次或拒绝 |
 | ↑ / ↓、Space、`o`、Enter、Esc | 在提问对话框中移动、切换（多选）、输入自定义答案、确认或跳过 |
+| ↑ / ↓ 或 `j` / `k`、Enter、Esc | 在 `/resume` 选择器中移动、继续高亮的会话或取消 |
 
 在 transcript 视图内：↑ / ↓ 或 `j` / `k` 移动一行，PgUp / PgDn / Space 翻页，`g` / `G` 跳到两端，`q`、Esc 或 Ctrl+O 返回对话。
 
@@ -82,7 +87,7 @@ runner 在进程内驱动一个 Agent 并渲染其持久化会话事件流；它
 
 ### 运行流程
 
-Loader 就绪后，`tui-runner` 解析模型路由（flag 或 `agentDefaultModel`），通过 `ctx.agents` 创建一个新的持久化 Agent 或恢复 `--resume` 指定的会话，把工具 presenter 绑定到该 agent 的 scope，并把 `agent.session.snapshotEvents()` 折叠为初始 transcript。`session/event` 监听器把之后的每个事件应用到 store，并把 `turn/start`/`turn/end` 映射为运行状态；`commands/change` 刷新斜杠命令列表。Ink 在 store 之上渲染 `<App/>`；退出时 flush 会话、卸载、释放 agent handle，并调用 `ctx.appExit(0)`。
+Loader 就绪后，`tui-runner` 解析模型路由（flag 或 `agentDefaultModel`），通过 `ctx.agents` 创建一个新的持久化 Agent 或恢复 `--resume` 指定的会话，然后把它挂上：工具 presenter 绑定到该 agent 的 scope，`agent.session.snapshotEvents()` 折叠进 store，`session/event` 监听器应用之后的每个事件并把 `turn/start`/`turn/end` 映射为运行状态，审批与提问的应答者挂载，`commands/change` 刷新斜杠命令列表。Ink 在 store 之上渲染 `<App/>`。[`src/runner/resume.ts`](src/runner/resume.ts) 在命令注册表与会话持久化都存在时注册 `/resume`；它的处理器把选中的会话作为另一个 Agent 打开，并把 handle 放进交接槽，待命令在被离开的会话上结算之后，runner 解绑该会话、卸载 Ink、清屏、挂上新 Agent、挂载一个全新的 Ink 实例，最后才 flush 并释放旧 handle。提交按先后逐条执行，因此切换期间输入的一行会到达切换所打开的会话。退出时 flush 会话、卸载、释放 agent handle，并调用 `ctx.appExit(0)`。
 
 ### transcript 折叠
 
@@ -106,20 +111,23 @@ Loader 就绪后，`tui-runner` 解析模型路由（flag 或 `agentDefaultModel
 | [`src/model/tool-view.ts`](src/model/tool-view.ts) | presenter 与 agent 作用域工具视图的绑定 |
 | [`src/runner/store.ts`](src/runner/store.ts) | 外部 UI store（`useSyncExternalStore`） |
 | [`src/runner/interaction.ts`](src/runner/interaction.ts) | 审批与提问应答者 |
+| [`src/runner/resume.ts`](src/runner/resume.ts) | `/resume` 命令：选择器的会话列表，以及它打开的 Agent 的交接 |
 | [`src/runner/input.ts`](src/runner/input.ts) | 输入行路由：命令与 agent 消息 |
 | [`src/runner/keys.ts`](src/runner/keys.ts) | 全局按键表 |
 | [`src/ui/App.tsx`](src/ui/App.tsx) | Static 滚动历史加实时区域 |
 | [`src/ui/items/Item.tsx`](src/ui/items/Item.tsx) | transcript 行：prompt、助手文本、工具卡片、提示 |
 | [`src/ui/hyperlink.ts`](src/ui/hyperlink.ts) | OSC 8 超链接，把 URL 折叠到标签上 |
+| [`src/ui/ResumeDialog.tsx`](src/ui/ResumeDialog.tsx) | `/resume` 选择器：在一窗会话上移动的光标 |
+| [`src/ui/relative-age.ts`](src/ui/relative-age.ts) | 选择器显示的粗粒度会话年龄 |
 | [`src/ui/line-edit.ts`](src/ui/line-edit.ts) | 按字形簇的光标移动与编辑，两个可编辑行共用 |
 | [`src/ui/live-budget.ts`](src/ui/live-budget.ts) | 实时区域在不触发整屏重刷的前提下能显示的流式行数 |
 | [`src/ui/visual-rows.ts`](src/ui/visual-rows.ts) | 与终端折行方式一致的行计量与裁剪 |
-| [`src/ui/synchronized-output.ts`](src/ui/synchronized-output.ts) | 把一帧 Ink 输出作为一次同步终端写入，负责屏幕切换，并提供切换所依据的帧回调 |
+| [`src/ui/synchronized-output.ts`](src/ui/synchronized-output.ts) | 把一帧 Ink 输出作为一次同步终端写入，负责屏幕切换与清屏，并提供切换所依据的帧回调 |
 | [`src/ui/frame-anchor.ts`](src/ui/frame-anchor.ts) | 屏幕填满后让帧的底边始终停在终端底行的补白 |
 | [`src/ui/TranscriptScreen.tsx`](src/ui/TranscriptScreen.tsx) | 全屏 transcript 的滚动窗口 |
 | [`src/ui/render-to-lines.ts`](src/ui/render-to-lines.ts) | 不经终端把组件树绘制成行，供该窗口使用 |
 | [`cordis.patch.yml`](cordis.patch.yml) | 叠加在 `dsh-base` 之上的终端 patch |
-| [`tests/pty.e2e.ts`](tests/pty.e2e.ts) | 在 pty 内对接 mock LLM 服务器运行真实 profile（需要已构建的 `lib/`） |
+| [`tests/pty.e2e.ts`](tests/pty.e2e.ts) | 在 pty 内对接 mock LLM 服务器运行真实 profile，启动两次以便 `/resume` 继续第一次运行（需要已构建的 `lib/`） |
 
 ### 不变式归属
 
@@ -158,7 +166,9 @@ runner 不向请求前缀添加任何内容；它只是把用户消息送入组�
 
 这些限制说明终端何时不适用。它们是当前的包约束，不是待办清单。
 
-- **每进程一个 agent**——没有会话选择器或多 agent 标签页；`--resume` 需要精确的会话 id。
+- **同一时刻只有一个 agent**——没有多 agent 标签页；`/resume` 替换屏幕上的对话，被离开的会话被释放而不是继续在后台运行。
+- **选择器只认 header 和缓存的标题**——它列出本工作区的每个顶层会话，包括某次启动留下的空白会话；标题不在 projection 缓存里的会话按 id 显示；它绝不为此去读任何日志。
+- **切换会擦掉终端的滚动历史**——被离开的对话只留在它的会话日志里，不留在终端历史中。
 - **仅文本输入**——不支持图片附件、鼠标；粘贴处理仅限把粘贴内容中的换行折成空格。光标是画出来的，不是终端自己的：Ink 在整个运行期间隐藏真实光标，因此输入法把候选框放在光标最后停留的位置——即一帧之后——而不是正在输入的文字下方。要把真实光标放到 caret 上，需要输入框在所绘制帧中的行列，还要在每帧前后保存和恢复，使 Ink 的相对擦除仍从它预期的位置开始。
 - **一次读取只解析一个按键**——Ink 从读到的每个块中只解析一个按键，因此同时到达的方向键（按住不放、快速连击）只移动一格光标。
 - **审批仅一次性放行**——审批 seam 没有 `allow-always`；`bypass` 模式是停止提示的唯一方式。

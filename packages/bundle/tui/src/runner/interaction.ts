@@ -13,9 +13,8 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { ApprovalOutcome } from '@deepseek-ai/dsh-user-approval'
 import { UserQuestionError } from '@deepseek-ai/dsh-user-questions'
 import type { AskUserQuestionAnswer } from '@deepseek-ai/dsh-user-questions'
+import { nextDialogId } from './store.ts'
 import type { TuiStore } from './store.ts'
-
-let nextId = 0
 
 function aborted(): UserQuestionError {
   return new UserQuestionError('ask_user_question was aborted before the user answered', 'ASK_ABORTED')
@@ -26,18 +25,20 @@ function aborted(): UserQuestionError {
  * @param ctx - the runner's plugin context (root-level listeners receive every agent's requests).
  * @param agent - the exact agent this terminal owns.
  * @param store - the UI store that shows dialogs.
+ * @returns the effect's disposer: it stops answering for `agent` and settles
+ *   every pending dialog as cancelled, so the terminal can hand the store to
+ *   another agent before the plugin unloads.
  */
-export function mountInteraction(ctx: Context, agent: Agent, store: TuiStore): void {
+export function mountInteraction(ctx: Context, agent: Agent, store: TuiStore): () => void {
   const cancellers = new Map<number, () => void>()
 
-  ctx.effect(() => {
+  const dispose = ctx.effect(() => {
     const disposeApprovals = ctx.on('approval/request', (request, next) => {
       if (request.agent !== agent) return next()
       if (request.signal?.aborted === true) return Promise.resolve<ApprovalOutcome>('cancelled')
       if (store.getSnapshot().permissionMode === 'bypass') return Promise.resolve<ApprovalOutcome>('allowed-once')
       return new Promise<ApprovalOutcome>((resolve) => {
-        nextId += 1
-        const id = nextId
+        const id = nextDialogId()
         const settle = (outcome: ApprovalOutcome): void => {
           if (!cancellers.delete(id)) return
           request.signal?.removeEventListener('abort', onAbort)
@@ -64,8 +65,7 @@ export function mountInteraction(ctx: Context, agent: Agent, store: TuiStore): v
       if (request.agent !== agent) return next()
       if (request.signal?.aborted === true) return Promise.reject(aborted())
       return new Promise<AskUserQuestionAnswer>((resolve, reject) => {
-        nextId += 1
-        const id = nextId
+        const id = nextDialogId()
         // Settling an already settled promise is a no-op, so a late abort or a
         // second answer needs no guard beyond the one-shot dialog removal.
         const finish = (): void => {
@@ -99,4 +99,5 @@ export function mountInteraction(ctx: Context, agent: Agent, store: TuiStore): v
       for (const cancel of [...cancellers.values()]) cancel()
     }
   }, 'tui: interaction answerers')
+  return () => { void dispose() }
 }

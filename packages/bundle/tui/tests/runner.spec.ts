@@ -4,6 +4,9 @@ import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry, { Inbox } from '@deepseek-ai/dsh-agent'
 import type { Agent, AgentHandle, CreateAgentOptions, ResumeAgentOptions } from '@deepseek-ai/dsh-agent'
 import AgentDefaultModelConfig from '@deepseek-ai/dsh-agent-default-model'
+import { parseCommand } from '@deepseek-ai/dsh-commands'
+import type { CommandDefinition, CommandId } from '@deepseek-ai/dsh-commands'
+import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import SessionStore from '@deepseek-ai/dsh-session'
 import type { UserMessage } from '@deepseek-ai/dsh-session'
 import type { RenderOptions } from 'ink'
@@ -35,11 +38,29 @@ async function bench(options: BenchOptions = {}) {
   if (options.llm !== false) ctx.provide('llm', { listProviders: () => [{ id: 'test-provider', name: 'Test' }] } as never)
   ctx.provide('tools', { get: () => undefined } as never)
   const listed = vi.fn(() => [{ name: 'help', description: 'show help' }])
-  const execute = vi.fn(async (_agent: Agent, line: string) => {
+  const registered = new Map<string, CommandDefinition>()
+  const executed: string[] = []
+  // Dispatches like the registry: a thrown handler settles as an error result.
+  const execute = vi.fn(async (agent: Agent, line: string) => {
     if (line === '/boom') throw new Error('command exploded')
-    return undefined
+    const parsed = parseCommand(line)
+    const definition = parsed === undefined ? undefined : registered.get(parsed.name)
+    if (parsed === undefined || definition === undefined) return undefined
+    executed.push(`${agent.id}:${line}`)
+    const commandId = 'k' as CommandId
+    try {
+      const invocation = { commandId, agent, rawInput: parsed.rawInput, attachments: [], signal: new AbortController().signal }
+      return { commandId, result: await definition.handler(invocation) }
+    } catch (error: unknown) {
+      return { commandId, result: { kind: 'error' as const, text: String(error) } }
+    }
   })
-  if (options.commands !== false) ctx.provide('commands', { list: listed, execute } as never)
+  const register = (definition: CommandDefinition): (() => void) => {
+    registered.set(definition.name, definition)
+    return () => { registered.delete(definition.name) }
+  }
+  if (options.commands !== false) ctx.provide('commands', { list: listed, execute, register } as never)
+  ctx.provide('sessionPersistence', { list: () => Promise.resolve([]) } as never)
 
   const followup = vi.fn<(message: UserMessage) => void>()
   const cancel = vi.fn()
@@ -76,10 +97,12 @@ async function bench(options: BenchOptions = {}) {
     },
     async resume(ownerCtx, resumeOptions) {
       resumed(resumeOptions)
-      if (options.resumeFails === 'error') throw new Error('no such session')
+      if (options.resumeFails === 'error' || resumeOptions.resumeSessionId === 'session-missing') throw new Error('no such session')
       // A non-Error rejection exercises the runner's String() fallback.
       if (options.resumeFails === 'string') throw 'raw failure'
       const handle = makeAgent(ownerCtx, resumeOptions.resumeSessionId, options.resumeCwd === false ? undefined : { cwd: '/resumed' }, (session) => {
+        const greeting = createUserMessage({ content: [{ type: 'text', text: `hello from ${resumeOptions.resumeSessionId}` }], source: { kind: 'user' } })
+        session.append('user/message', greeting, { surfaceOp: 'append' })
         session.append('turn/start', { turn: 1 })
         session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
       })
@@ -94,22 +117,28 @@ async function bench(options: BenchOptions = {}) {
   ctx.on('session/flush', (session) => { flushes.push(session.id) })
   ctx.provide('appExit', (code: number) => { exits.push(code) })
   const unmount = vi.fn()
-  let props: AppProps | undefined
+  const renders: AppProps[] = []
+  const writes: string[] = []
   internals.stderr = { write: (chunk: string) => { err += chunk; return true } }
-  internals.stdout = { isTTY: true, write: () => true } as unknown as NodeJS.WriteStream
+  internals.stdout = { isTTY: true, write: (chunk: string) => { writes.push(chunk); return true } } as unknown as NodeJS.WriteStream
   internals.stdin = {} as NodeJS.ReadStream
   internals.render = vi.fn((tree: ReactElement) => {
-    props = tree.props as AppProps
+    renders.push(tree.props as AppProps)
     return { unmount }
   })
   const config = (overrides: Partial<Config> = {}): Config => ({ spinnerIntervalMs: 80, reasoningPreviewLines: 3, streamMaxRows: 0, permissionMode: 'ask', ...overrides })
-  const rendered = async (): Promise<AppProps> => {
-    for (let i = 0; i < 20 && props === undefined; i += 1) await tick()
-    if (props === undefined) throw new Error(`the runner never rendered; stderr: ${err}`)
+  /** The props of the `count`th render, once it has happened. */
+  const rendered = async (count = 1): Promise<AppProps> => {
+    for (let i = 0; i < 40 && renders.length < count; i += 1) await tick()
+    const props = renders[count - 1]
+    if (props === undefined) throw new Error(`the runner rendered ${renders.length} times, not ${count}; stderr: ${err}`)
     return props
   }
   const settled = async (): Promise<void> => { for (let i = 0; i < 20 && exits.length === 0; i += 1) await tick() }
-  return { ctx, config, rendered, settled, followup, cancel, dispose, resumed, listed, unmount, flushes, exits, stderr: () => err }
+  return {
+    ctx, config, rendered, settled, followup, cancel, dispose, resumed, listed, executed, unmount, renders, writes, flushes, exits,
+    stderr: () => err,
+  }
 }
 
 describe('tui-runner', () => {
@@ -179,6 +208,67 @@ describe('tui-runner', () => {
     const noCwd = await bench({ resumeCwd: false })
     apply(noCwd.ctx, noCwd.config({ resume: 'session-nocwd' }))
     expect((await noCwd.rendered()).cwd).toBe(process.cwd())
+  })
+
+  it('switches to the session /resume opened: clears the screen, remounts Ink, and rebinds the feed', async () => {
+    const b = await bench()
+    apply(b.ctx, b.config())
+    const first = await b.rendered()
+    const store = first.store
+    const oldAgent = b.ctx.agents.get(first.sessionId as never)
+    if (oldAgent === undefined) throw new Error('agent missing')
+    first.onSubmit('/resume session-b')
+    const second = await b.rendered(2)
+    expect(second.sessionId).toBe('session-b')
+    expect(second.cwd).toBe('/resumed')
+    expect(second.model).toBe('test-provider/test-model')
+    expect(second.store).toBe(store)
+    expect(b.unmount).toHaveBeenCalledTimes(1)
+    expect(b.writes.join('')).toContain('\u001B[2J\u001B[3J\u001B[H')
+    expect(store.getSnapshot().transcript.completed).toMatchObject([{ kind: 'user', text: 'hello from session-b' }])
+    for (let i = 0; i < 20 && b.dispose.mock.calls.length === 0; i += 1) await tick()
+    expect(b.flushes).toEqual([first.sessionId])
+    expect(b.dispose).toHaveBeenCalledTimes(1)
+    // The session left behind no longer reaches the store; the one opened does.
+    oldAgent.session.append('turn/start', { turn: 5 })
+    expect(store.getSnapshot().status).toBe('idle')
+    const newAgent = b.ctx.agents.get('session-b' as never)
+    if (newAgent === undefined) throw new Error('resumed agent missing')
+    newAgent.session.append('turn/start', { turn: 2 })
+    expect(store.getSnapshot().status).toBe('running')
+    second.onSubmit('again')
+    await tick()
+    expect(b.followup).toHaveBeenCalledTimes(1)
+    second.onExit()
+    await b.settled()
+    expect(b.flushes).toEqual([first.sessionId, 'session-b'])
+    expect(b.dispose).toHaveBeenCalledTimes(2)
+    expect(b.exits).toEqual([0])
+    expect(b.stderr()).toBe('')
+  })
+
+  it('runs submissions in order, so a second /resume reaches the session the first opened', async () => {
+    const b = await bench()
+    apply(b.ctx, b.config())
+    const first = await b.rendered()
+    first.onSubmit('/resume session-b')
+    first.onSubmit('/resume session-c')
+    await b.rendered(3)
+    expect(b.renders.map(props => props.sessionId)).toEqual([first.sessionId, 'session-b', 'session-c'])
+    expect(b.executed).toEqual([`${first.sessionId}:/resume session-b`, 'session-b:/resume session-c'])
+  })
+
+  it('stays on the current session when the resume the command asked for fails', async () => {
+    const b = await bench()
+    apply(b.ctx, b.config())
+    const first = await b.rendered()
+    first.onSubmit('/resume session-missing')
+    await tick()
+    await tick()
+    expect(b.resumed).toHaveBeenCalledTimes(1)
+    expect(b.renders).toHaveLength(1)
+    expect(b.unmount).not.toHaveBeenCalled()
+    expect(b.exits).toEqual([])
   })
 
   it('reports a failing command submission or a failing exit and exits 1', async () => {
