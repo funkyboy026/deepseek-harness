@@ -3225,7 +3225,7 @@ export interface Config {
 export type PermissionMode = 'ask' | 'bypass'
 ```
 
-来源： [`packages/bundle/tui/src/index.ts:44`](../packages/bundle/tui/src/index.ts)
+来源： [`packages/bundle/tui/src/index.ts:46`](../packages/bundle/tui/src/index.ts)
 
 <a id="deepseek-aidsh-typert-loader"></a>
 
