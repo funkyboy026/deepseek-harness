@@ -52,6 +52,9 @@
       "path": "../../code-runtime/code-runtime-worker-thread"
     },
     {
+      "path": "../../interaction/tool-ask-user"
+    },
+    {
       "path": "../../util/brand"
     },
     {

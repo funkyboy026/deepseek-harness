@@ -2,15 +2,18 @@
  * Assembled smoke: the real `dsh --profile tui` tree inside a pseudo-terminal
  * over the keyless mock LLM server. One prompt round-trips through the agent
  * loop and renders as an assistant row; Ctrl+D exits 0. A second launch over
- * the same home continues that session through `/resume`.
+ * the same home continues that session through `/resume`. A scripted
+ * `ask_user_question` call proves the composed tool reaches the dialog and its
+ * answer reaches the next model request.
  */
 
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { LOADER_SMOKE_TEST_TIMEOUT_MS, resolveExampleLaunch } from '@deepseek-ai/dsh-loader-smoke'
 import { startMockLlmServer } from '@deepseek-ai/dsh-llm-mock-server'
+import type { MockLlmServerOptions } from '@deepseek-ai/dsh-llm-mock-server'
 import { execa } from 'execa'
 import { describe, expect, it } from 'vitest'
 
@@ -82,6 +85,9 @@ const ANSI = /\u001B\[[0-9;?]*[A-Za-z]|\u001B[()][A-Z0-9]/g
 /** Erase the screen and scrollback, cursor home: what a session switch writes. */
 const CLEAR_SCREEN = '\u001B[2J\u001B[3J\u001B[H'
 
+/** The scripted question; one interpolation, so the dialog prints it as one styled span. */
+const QUESTION = 'Which package manager should I use?'
+
 /** What one launch wrote, with and without the escape sequences. */
 interface PtyRun {
   text: string
@@ -91,20 +97,41 @@ interface PtyRun {
 /** Marker-and-keys pairs the driver plays in order; markers match raw bytes, so each stays inside one styled span. */
 type PtySteps = Array<[string, string]>
 
+/** What a scenario changes about the shared harness. */
+interface TuiSmokeOptions {
+  /** Mock LLM fields layered over the default single-`success` script. */
+  readonly mock?: Partial<MockLlmServerOptions>
+  /** A `$DSH_HOME/cordis.patch.yml` user layer, written before the first launch. */
+  readonly homePatch?: string
+}
+
 /**
  * Run `body` against one harness home and one mock LLM; `drive` launches the
  * profile once per call, so a later launch sees what an earlier one persisted.
  */
-async function withTuiSmoke<T>(body: (drive: (steps: PtySteps) => Promise<PtyRun>) => Promise<T>): Promise<T> {
+async function withTuiSmoke<T>(
+  body: (drive: (steps: PtySteps) => Promise<PtyRun>) => Promise<T>,
+  options: TuiSmokeOptions = {},
+): Promise<T> {
   const cwd = await mkdtemp(join(tmpdir(), 'dsh-tui-pty-'))
-  const server = await startMockLlmServer({ sequence: ['success'], successText: 'Hello from mock', apiKey: 'mock-key' })
+  const home = join(cwd, '.dsh')
+  const server = await startMockLlmServer({
+    sequence: ['success'],
+    successText: 'Hello from mock',
+    apiKey: 'mock-key',
+    ...options.mock,
+  })
   try {
+    if (options.homePatch !== undefined) {
+      await mkdir(home, { recursive: true })
+      await writeFile(join(home, 'cordis.patch.yml'), options.homePatch, 'utf8')
+    }
     const launch = resolveExampleLaunch({
       srcBin: dshBinScript,
       configArgs: ['--profile', 'tui'],
       tsconfigPath,
       env: {
-        DSH_HOME: join(cwd, '.dsh'),
+        DSH_HOME: home,
         DSH_AGENTS_HOME: join(cwd, '.agents'),
         DEEPSEEK_API_KEY: 'mock-key',
         DEEPSEEK_BASE_URL: `${server.baseURL}/v1`,
@@ -184,6 +211,37 @@ describe.skipIf(process.platform === 'win32')('tui profile (real Loader tree in 
       expect(second.raw.lastIndexOf('say hi')).toBeGreaterThan(cleared)
       expect(second.raw.lastIndexOf('Hello from mock')).toBeGreaterThan(cleared)
       expect(second.raw.lastIndexOf(`session ${sessionId}`)).toBeGreaterThan(cleared)
+    })
+  }, LOADER_SMOKE_TEST_TIMEOUT_MS + 120_000)
+
+  it('answers a model-issued ask_user_question through the dialog and feeds the choice back to the loop', async () => {
+    await withTuiSmoke(async (drive) => {
+      const run = await drive([
+        ['shift+tab to cycle', 'pick a package manager\r'],
+        // The dialog is up: enter takes the highlighted option.
+        [QUESTION, '\r'],
+        ['Hello from mock', '\x04'],
+      ])
+      expect(run.text).toContain(QUESTION)
+      expect(run.text).toContain('Use pnpm workspaces.')
+      // The answer comes back as the tool result the next request carries.
+      expect(run.text).toContain('{"answers":[{"id":"pkg","selected":["pnpm"]}]}')
+      expect(run.text).toContain('⏺ Hello from mock')
+    }, {
+      mock: {
+        sequence: ['tool_call_success', 'success'],
+        toolName: 'ask_user_question',
+        toolArguments: JSON.stringify({
+          questions: [{
+            id: 'pkg',
+            header: 'Choose',
+            question: QUESTION,
+            options: [{ label: 'pnpm', description: 'Use pnpm workspaces.' }, { label: 'npm' }],
+          }],
+        }),
+      },
+      // The title request would otherwise race the turn for the scripted tool call.
+      homePatch: '- id: session-title-llm\n  disabled: true\n',
     })
   }, LOADER_SMOKE_TEST_TIMEOUT_MS + 120_000)
 })
