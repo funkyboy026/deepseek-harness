@@ -11,6 +11,7 @@ import { useState } from 'react'
 import type { ReactElement } from 'react'
 import { isEnter } from './enter.ts'
 import { Markdown } from './Markdown.tsx'
+import { characters, editLine, insertAtCaret } from './line-edit.ts'
 import { PromptLine } from './PromptLine.tsx'
 import type { PendingQuestion } from '../runner/store.ts'
 
@@ -26,9 +27,11 @@ interface Editing {
   checked: readonly string[]
   mode: 'select' | 'custom'
   custom: string
+  /** Caret position inside `custom`, in characters. */
+  caret: number
 }
 
-const fresh: Editing = { cursor: 0, checked: [], mode: 'select', custom: '' }
+const fresh: Editing = { cursor: 0, checked: [], mode: 'select', custom: '', caret: 0 }
 
 function toggle(checked: readonly string[], label: string): string[] {
   return checked.includes(label) ? checked.filter(entry => entry !== label) : [...checked, label]
@@ -63,7 +66,7 @@ export function QuestionDialog({ question, onAnswer }: QuestionDialogProps): Rea
     if (current === undefined) return
     if (editing.mode === 'custom') {
       if (key.escape) {
-        setEditing({ ...editing, mode: 'select', custom: '' })
+        setEditing({ ...editing, mode: 'select', custom: '', caret: 0 })
         return
       }
       if (isEnter(input, key)) {
@@ -71,12 +74,14 @@ export function QuestionDialog({ question, onAnswer }: QuestionDialogProps): Rea
         confirm({ id: current.id, selected: current.multiSelect === true ? orderedChecked() : [], custom: editing.custom })
         return
       }
-      if (key.backspace || key.delete) {
-        setEditing({ ...editing, custom: editing.custom.slice(0, -1) })
+      const edited = editLine({ value: editing.custom, caret: editing.caret }, input, key)
+      if (edited !== undefined) {
+        setEditing({ ...editing, custom: edited.value, caret: edited.caret })
         return
       }
       if (key.ctrl || key.meta || input === '') return
-      setEditing({ ...editing, custom: editing.custom + input })
+      const typed = insertAtCaret({ value: editing.custom, caret: editing.caret }, input)
+      setEditing({ ...editing, custom: typed.value, caret: typed.caret })
       return
     }
     if (key.escape) {
@@ -97,7 +102,7 @@ export function QuestionDialog({ question, onAnswer }: QuestionDialogProps): Rea
       return
     }
     if (input === 'o') {
-      setEditing({ ...editing, mode: 'custom' })
+      setEditing({ ...editing, mode: 'custom', caret: characters(editing.custom).length })
       return
     }
     if (isEnter(input, key)) {
@@ -127,7 +132,7 @@ export function QuestionDialog({ question, onAnswer }: QuestionDialogProps): Rea
         )
       })}
       {editing.mode === 'custom'
-        ? <PromptLine value={editing.custom} active />
+        ? <PromptLine value={editing.custom} caret={editing.caret} active />
         : <Text dimColor>↑↓ move · enter confirm{current.multiSelect === true ? ' · space toggle' : ''} · o other · esc skip</Text>}
     </Box>
   )

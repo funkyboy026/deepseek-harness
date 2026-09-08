@@ -1,6 +1,6 @@
 /**
  * The key tables, pure so they can be tested as decision functions. On the main
- * screen Ctrl+O opens the transcript view, Ctrl+E expands reasoning and long
+ * screen Ctrl+O opens the transcript view, Ctrl+T expands reasoning and long
  * tool output in place, Shift+Tab cycles the permission mode, Esc/Ctrl+C
  * interrupt a running turn, and Ctrl+C twice while idle or Ctrl+D exits;
  * dialogs and the prompt own every other key. The transcript view has its own
@@ -22,6 +22,7 @@ export interface KeyState {
 export interface KeyActions {
   cancel: () => void
   exit: () => void
+  /** Ctrl+T: expand reasoning and long tool output in place. Ctrl+E belongs to the prompt's end-of-line. */
   toggleExpanded: () => void
   /** Ctrl+O: open the full-screen transcript view. */
   openTranscript: () => void
@@ -56,7 +57,7 @@ export function handleKey(
     actions.openTranscript()
     return { ctrlCArmed: false }
   }
-  if (key.ctrl && input === 'e') {
+  if (key.ctrl && input === 't') {
     actions.toggleExpanded()
     return { ctrlCArmed: false }
   }

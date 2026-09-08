@@ -10,6 +10,7 @@ import { Box, Text, useInput } from 'ink'
 import { useState } from 'react'
 import type { ReactElement } from 'react'
 import { chunkText, isEnter } from './enter.ts'
+import { editLine, insertAtCaret, lineEnd } from './line-edit.ts'
 import { PromptLine } from './PromptLine.tsx'
 
 /** Slash hints shown beneath the prompt. */
@@ -32,17 +33,18 @@ export interface PromptInputProps {
  * @returns the framed prompt row plus hints.
  */
 export function PromptInput({ onSubmit, disabled, commands, history }: PromptInputProps): ReactElement {
-  const [value, setValue] = useState('')
-  const [cursor, setCursor] = useState(history.length)
+  const [line, setLine] = useState(() => lineEnd(''))
+  const [recall, setRecall] = useState(history.length)
+  const { value, caret } = line
 
-  const submit = (line: string): void => {
-    if (line.trim() === '') {
-      setValue('')
+  const submit = (text: string): void => {
+    if (text.trim() === '') {
+      setLine(lineEnd(''))
       return
     }
-    onSubmit(line)
-    setValue('')
-    setCursor(history.length + 1)
+    onSubmit(text)
+    setLine(lineEnd(''))
+    setRecall(history.length + 1)
   }
 
   useInput((input, key) => {
@@ -50,26 +52,28 @@ export function PromptInput({ onSubmit, disabled, commands, history }: PromptInp
       submit(value)
       return
     }
-    if (key.backspace || key.delete) {
-      setValue(current => current.slice(0, -1))
+    const edited = editLine(line, input, key)
+    if (edited !== undefined) {
+      setLine(edited)
       return
     }
     if (key.upArrow) {
-      const next = Math.max(0, Math.min(cursor, history.length) - 1)
-      setCursor(next)
-      setValue(history[next] ?? '')
+      const next = Math.max(0, Math.min(recall, history.length) - 1)
+      setRecall(next)
+      setLine(lineEnd(history[next] ?? ''))
       return
     }
     if (key.downArrow) {
-      const next = Math.min(history.length, cursor + 1)
-      setCursor(next)
-      setValue(history[next] ?? '')
+      const next = Math.min(history.length, recall + 1)
+      setRecall(next)
+      setLine(lineEnd(history[next] ?? ''))
       return
     }
     if (key.ctrl || key.meta || key.escape || key.tab || input === '') return
     const chunk = chunkText(input)
-    if (chunk.submit) submit(value + chunk.text)
-    else setValue(current => current + chunk.text)
+    const typed = insertAtCaret(line, chunk.text)
+    if (chunk.submit) submit(typed.value)
+    else setLine(typed)
   }, { isActive: !disabled })
 
   const typedName = value.slice(1).replace(/\s[\s\S]*$/, '')
@@ -78,7 +82,7 @@ export function PromptInput({ onSubmit, disabled, commands, history }: PromptInp
   return (
     <Box flexDirection="column">
       <Box borderStyle="round" borderColor="yellow" borderDimColor={disabled} paddingX={1}>
-        <PromptLine value={value} active={!disabled} />
+        <PromptLine value={value} caret={caret} active={!disabled} />
       </Box>
       {hints.map(command => (
         <Text key={command.name} dimColor>  /{command.name}  {command.description}</Text>

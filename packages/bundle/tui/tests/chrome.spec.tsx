@@ -72,6 +72,71 @@ describe('<PromptInput/>', () => {
     expect(lastFrame()).not.toContain('> a')
   })
 
+  it('moves the caret with the arrow keys and edits where it sits', async () => {
+    const { stdin, lastFrame, onSubmit } = await mount()
+    stdin.write('abd')
+    await tick()
+    stdin.write('\u001B[D')
+    await tick()
+    stdin.write('c')
+    await tick()
+    expect(lastFrame()).toContain('> abcd')
+    // Backspace takes the character before the caret, not the last one typed.
+    stdin.write('\u007F')
+    await tick()
+    expect(lastFrame()).toContain('> abd')
+    stdin.write('\u001B[C')
+    await tick()
+    stdin.write('e')
+    await tick()
+    expect(lastFrame()).toContain('> abde')
+    stdin.write('\r')
+    await tick()
+    expect(onSubmit).toHaveBeenCalledWith('abde')
+  })
+
+  it('counts a wide character as one step, and holds the caret inside the line', async () => {
+    const { stdin, lastFrame } = await mount()
+    stdin.write('你好')
+    await tick()
+    stdin.write('\u001B[D')
+    await tick()
+    stdin.write('x')
+    await tick()
+    expect(lastFrame()).toContain('> 你x好')
+    // Arrows at either end stay put rather than wrapping or dropping text.
+    for (let press = 0; press < 4; press += 1) {
+      stdin.write('\u001B[D')
+      await tick()
+    }
+    stdin.write('s')
+    await tick()
+    expect(lastFrame()).toContain('> s你x好')
+    for (let press = 0; press < 6; press += 1) {
+      stdin.write('\u001B[C')
+      await tick()
+    }
+    stdin.write('e')
+    await tick()
+    expect(lastFrame()).toContain('> s你x好e')
+  })
+
+  it('jumps to either end of the line with the readline chords', async () => {
+    const { stdin, lastFrame } = await mount()
+    stdin.write('middle')
+    await tick()
+    stdin.write('\u0001')
+    await tick()
+    stdin.write('<')
+    await tick()
+    expect(lastFrame()).toContain('> <middle')
+    stdin.write('\u0005')
+    await tick()
+    stdin.write('>')
+    await tick()
+    expect(lastFrame()).toContain('> <middle>')
+  })
+
   it('submits on a line feed and on a cooked-mode chunk, folding inner newlines into spaces', async () => {
     const { stdin, lastFrame, onSubmit } = await mount()
     stdin.write('x')
