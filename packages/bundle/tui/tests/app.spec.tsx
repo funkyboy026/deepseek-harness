@@ -98,7 +98,7 @@ describe('<App/>', () => {
     stdin.write('\x1b[A')
     await tick()
     expect(lastFrame()).toContain('> hi')
-    stdin.write('\x05')
+    stdin.write('\x14')
     await tick()
     expect(store.getSnapshot().expanded).toBe(true)
     stdin.write('\x1b[Z')
@@ -145,7 +145,8 @@ describe('handleKey', () => {
     ['shift+tab cycles the permission mode', '', { ...plain, tab: true, shift: true }, { ...idle, ctrlCArmed: true }, ['cycle'], false],
     ['plain tab is inert', '', { ...plain, tab: true }, idle, [], false],
     ['ctrl+o opens the transcript view', 'o', { ctrl: true, escape: false }, idle, ['transcript'], false],
-    ['ctrl+e expands in place', 'e', { ctrl: true, escape: false }, idle, ['expand'], false],
+    ['ctrl+t expands in place', 't', { ctrl: true, escape: false }, idle, ['expand'], false],
+    ['ctrl+e is the prompt\'s end-of-line, not an expand', 'e', { ctrl: true, escape: false }, idle, [], false],
     ['ctrl+d exits', 'd', { ctrl: true, escape: false }, idle, ['exit'], false],
     ['ctrl+c cancels a running turn', 'c', { ctrl: true, escape: false }, { ...idle, running: true }, ['cancel'], false],
     ['first idle ctrl+c arms', 'c', { ctrl: true, escape: false }, idle, [`notice:${CTRL_C_NOTICE}`], true],

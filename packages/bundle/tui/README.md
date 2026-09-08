@@ -46,7 +46,8 @@ dsh --profile tui --resume session-abc --model deepseek/deepseek-chat
 | Esc or Ctrl+C | Interrupt the running turn |
 | Ctrl+C twice while idle, Ctrl+D | Exit (flushes the session first) |
 | Ctrl+O | Open the full-screen transcript: every turn's reasoning and full tool output, scrollable |
-| Ctrl+E | Expand reasoning and long tool output in place |
+| Ctrl+T | Expand reasoning and long tool output in place |
+| ← / →, Ctrl+A / Ctrl+E | Move the caret, jump to the start or end of the line |
 | Shift+Tab | Cycle the permission mode between `ask` and `bypass` |
 | y / Enter, n / Esc | Allow once or reject a permission prompt |
 | ↑ / ↓, Space, `o`, Enter, Esc | Move, toggle (multi-select), type a custom answer, confirm, or skip in a question dialog |
@@ -110,6 +111,7 @@ Every block is a `Text` node so wide glyphs such as `⏺` measure as part of the
 | [`src/ui/App.tsx`](src/ui/App.tsx) | Static scrollback plus the live region |
 | [`src/ui/items/Item.tsx`](src/ui/items/Item.tsx) | Transcript rows: prompt, assistant text, tool cards, notices |
 | [`src/ui/hyperlink.ts`](src/ui/hyperlink.ts) | OSC 8 hyperlinks, folding a URL onto its label |
+| [`src/ui/line-edit.ts`](src/ui/line-edit.ts) | Caret movement and editing by grapheme, shared by both editable rows |
 | [`src/ui/live-budget.ts`](src/ui/live-budget.ts) | Streamed rows the live region can show without a screen repaint |
 | [`src/ui/visual-rows.ts`](src/ui/visual-rows.ts) | Row counting and clamping that match how the terminal wraps |
 | [`src/ui/synchronized-output.ts`](src/ui/synchronized-output.ts) | One Ink frame as one synchronized terminal write, and the frame hook the screen handover sequences against |
@@ -156,9 +158,10 @@ The runner adds nothing to the request prefix; it only drives user messages thro
 These limits say when the terminal does not fit. They are current package constraints, not a backlog.
 
 - **One agent per process** — no session picker or multi-agent tabs; `--resume` takes an exact session id.
-- **Text input only** — no image attachments, mouse, or bracketed-paste handling beyond folding pasted newlines into spaces.
+- **Text input only** — no image attachments, mouse, or bracketed-paste handling beyond folding pasted newlines into spaces. The caret is drawn, not the terminal's own: Ink hides the real cursor for the whole run, so an input method places its candidate window where the cursor was last left — after the frame — rather than under the text being composed. Putting the real cursor on the caret needs the row and column of the prompt inside the painted frame, plus save/restore around every frame so Ink's relative erase still starts where it expects.
+- **One key per read** — Ink parses one key from each chunk it reads, so arrow presses that arrive together (a held key, a fast repeat) move the caret once.
 - **One-shot approvals** — the approval seam has no `allow-always`; `bypass` mode is the only way to stop prompting.
-- **Scrollback rows are final** — Ctrl+E expands the live region and rows rendered after the toggle, never rows already printed. Ctrl+O reaches those instead, by redrawing the conversation on the alternate screen rather than by rewriting what the terminal has shown.
+- **Scrollback rows are final** — Ctrl+T expands the live region and rows rendered after the toggle, never rows already printed. Ctrl+O reaches those instead, by redrawing the conversation on the alternate screen rather than by rewriting what the terminal has shown.
 - **The transcript view is a snapshot** — it paints the conversation as it stood when it opened, so a turn that arrives while it is up appears only after closing and reopening. A resize while it is up is not re-measured either.
 - **A line settles only once it ends** — a paragraph the model writes without a newline stays in the live region however long it grows, clamped to `streamMaxRows`; an unclosed code fence holds its lines back the same way, because their rendering still depends on text that has not arrived.
 - **Runs through the `dsh` launcher** — booting the profile another way fails at activation because only the launcher provides the exit request.
