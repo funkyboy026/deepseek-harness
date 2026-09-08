@@ -43,12 +43,13 @@ async function bench() {
   ctx.agents.enter(agent, undefined)
   ctx.agents.enter(other, undefined)
   const store = new TuiStore(initialState)
+  const mounted: { dispose?: () => void } = {}
   const fiber = await ctx.plugin({
     name: 'tui-interaction-under-test',
     inject: ['approval', 'userQuestions'],
-    apply: (inner: Context) => { mountInteraction(inner, agent, store) },
+    apply: (inner: Context) => { mounted.dispose = mountInteraction(inner, agent, store) },
   })
-  return { ctx, agent, other, store, fiber }
+  return { ctx, agent, other, store, fiber, mounted }
 }
 
 const questions = [{ id: 'q', question: 'Proceed?', options: [{ label: 'yes' }] }]
@@ -158,5 +159,17 @@ describe('mountInteraction: disposal', () => {
     await expect(outcome).resolves.toBe('cancelled')
     await expect(answer).rejects.toMatchObject({ code: 'ASK_ABORTED' })
     expect(store.getSnapshot().dialogs).toEqual([])
+  })
+
+  it('stops answering the agent and cancels its pending dialogs when the returned disposer runs', async () => {
+    const { ctx, agent, store, mounted } = await bench()
+    const outcome = ctx.approval.request({ agent, toolName: 'bash' })
+    await tick()
+    expect(store.getSnapshot().dialogs).toHaveLength(1)
+    if (mounted.dispose === undefined) throw new Error('mountInteraction returned no disposer')
+    mounted.dispose()
+    await expect(outcome).resolves.toBe('cancelled')
+    expect(store.getSnapshot().dialogs).toEqual([])
+    await expect(ctx.approval.request({ agent, toolName: 'bash' })).resolves.toBe('unavailable')
   })
 })

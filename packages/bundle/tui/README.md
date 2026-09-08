@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`dsh-tui` opens an interactive terminal conversation with one dsh agent — no GUI, no server, no browser. Type `dsh --profile tui` and you get a Claude-Code-style REPL: streaming assistant text, `⏺`/`⎿` tool cards drawn from each tool's own presentation, a spinner with elapsed time, permission prompts, ask-user questions, slash commands, and `--resume` for a persisted session. A run banner opens the scrollback, every row stands one blank line apart, and the prompt sits in its own frame. Once the conversation has filled the screen the prompt keeps the bottom row: a frame that gets shorter is padded above instead of drawn higher up, and the padding is reclaimed as soon as the region grows. An answer reaches the terminal's history line by line as it streams, so it can be scrolled back to, copied, and searched before the turn ends; only the line still being written, the dialogs, the prompt, and the status line redraw. Ctrl+O opens a full-screen transcript on the alternate screen, where every turn's reasoning and full tool output can be scrolled through and the conversation below is restored untouched on exit. The main boundaries: one agent per process, text input only, and a terminal on stdout.
+`dsh-tui` opens an interactive terminal conversation with one dsh agent — no GUI, no server, no browser. Type `dsh --profile tui` and you get a Claude-Code-style REPL: streaming assistant text, `⏺`/`⎿` tool cards drawn from each tool's own presentation, a spinner with elapsed time, permission prompts, ask-user questions, slash commands, and `--resume` or `/resume` for a persisted session. A run banner opens the scrollback, every row stands one blank line apart, and the prompt sits in its own frame. Once the conversation has filled the screen the prompt keeps the bottom row: a frame that gets shorter is padded above instead of drawn higher up, and the padding is reclaimed as soon as the region grows. An answer reaches the terminal's history line by line as it streams, so it can be scrolled back to, copied, and searched before the turn ends; only the line still being written, the dialogs, the prompt, and the status line redraw. Ctrl+O opens a full-screen transcript on the alternate screen, where every turn's reasoning and full tool output can be scrolled through and the conversation below is restored untouched on exit. The main boundaries: one agent per process, text input only, and a terminal on stdout.
 
 ## Table of Contents
 
@@ -37,6 +37,10 @@ dsh --profile tui --resume session-abc --model deepseek/deepseek-chat
 
 `--resume <session-id>` continues a persisted session and folds its whole log into the transcript before the first prompt; `--model <provider/model>` overrides the deployment default and fails loud on an unknown provider. `dsh --profile tui --help` prints the command's help and exits without opening anything. Non-TTY stdout is refused with a pointer to `--profile headless`.
 
+### Continuing another session
+
+`/resume` offers the workspace's other top-level sessions, newest first, each with its title or, when it never got one, its id; Enter continues the highlighted one and Esc keeps the current session. `/resume <session-id>` skips the picker. Both refuse while a turn runs. The terminal then erases its screen and scrollback, prints a new run banner, and folds the chosen log in as `--resume` would, under the same model route; the session left behind is flushed and released, so another process can open it. The command and its outcome are logged on the session being left. A session that persistence cannot open, or that is already open elsewhere, leaves the conversation where it was and shows the failure under the command.
+
 ### Keys
 
 | Key | Effect |
@@ -51,6 +55,7 @@ dsh --profile tui --resume session-abc --model deepseek/deepseek-chat
 | Shift+Tab | Cycle the permission mode between `ask` and `bypass` |
 | y / Enter, n / Esc | Allow once or reject a permission prompt |
 | ↑ / ↓, Space, `o`, Enter, Esc | Move, toggle (multi-select), type a custom answer, confirm, or skip in a question dialog |
+| ↑ / ↓ or `j` / `k`, Enter, Esc | Move, continue the highlighted session, or cancel in the `/resume` picker |
 
 Inside the transcript view: ↑ / ↓ or `j` / `k` move a row, PgUp / PgDn / Space move a page, `g` / `G` jump to either end, and `q`, Esc, or Ctrl+O return to the conversation.
 
@@ -82,7 +87,7 @@ The runner drives one Agent in-process and renders its durable session feed; it 
 
 ### Run flow
 
-After the Loader settles, `tui-runner` resolves the model route (flag or `agentDefaultModel`), creates a fresh persisted Agent through `ctx.agents` or resumes `--resume`, binds tool presenters to the agent's scope, and folds `agent.session.snapshotEvents()` into the initial transcript. A `session/event` listener applies each later event to the store and mirrors `turn/start`/`turn/end` into the running status; `commands/change` refreshes the slash roster. Ink renders `<App/>` over the store; exit flushes the session, unmounts, disposes the agent handle, and calls `ctx.appExit(0)`.
+After the Loader settles, `tui-runner` resolves the model route (flag or `agentDefaultModel`), creates a fresh persisted Agent through `ctx.agents` or resumes `--resume`, and attaches it: tool presenters bind to the agent's scope, `agent.session.snapshotEvents()` folds into the store, a `session/event` listener applies each later event and mirrors `turn/start`/`turn/end` into the running status, the approval and question answerers mount, and `commands/change` refreshes the slash roster. Ink renders `<App/>` over the store. [`src/runner/resume.ts`](src/runner/resume.ts) registers `/resume` where a command registry and session persistence exist; its handler opens the chosen session as another Agent and leaves the handle in a handoff slot, and once the command has settled on the session being left the runner unbinds that session, unmounts Ink, clears the screen, attaches the new Agent, mounts a fresh Ink instance, and only then flushes and disposes the old handle. Submissions run one after another, so a line typed during a switch reaches the session the switch opened. Exit flushes the session, unmounts, disposes the agent handle, and calls `ctx.appExit(0)`.
 
 ### Transcript fold
 
@@ -106,20 +111,23 @@ Every block is a `Text` node so wide glyphs such as `⏺` measure as part of the
 | [`src/model/tool-view.ts`](src/model/tool-view.ts) | Presenter binding to the agent-scoped tool view |
 | [`src/runner/store.ts`](src/runner/store.ts) | The external UI store (`useSyncExternalStore`) |
 | [`src/runner/interaction.ts`](src/runner/interaction.ts) | Approval and question answerers |
+| [`src/runner/resume.ts`](src/runner/resume.ts) | The `/resume` command: the picker's session list and the handoff of the Agent it opened |
 | [`src/runner/input.ts`](src/runner/input.ts) | Line routing: commands versus agent messages |
 | [`src/runner/keys.ts`](src/runner/keys.ts) | The global key table |
 | [`src/ui/App.tsx`](src/ui/App.tsx) | Static scrollback plus the live region |
 | [`src/ui/items/Item.tsx`](src/ui/items/Item.tsx) | Transcript rows: prompt, assistant text, tool cards, notices |
 | [`src/ui/hyperlink.ts`](src/ui/hyperlink.ts) | OSC 8 hyperlinks, folding a URL onto its label |
+| [`src/ui/ResumeDialog.tsx`](src/ui/ResumeDialog.tsx) | The `/resume` picker: a cursor over a window of sessions |
+| [`src/ui/relative-age.ts`](src/ui/relative-age.ts) | Session ages in the coarse units the picker shows |
 | [`src/ui/line-edit.ts`](src/ui/line-edit.ts) | Caret movement and editing by grapheme, shared by both editable rows |
 | [`src/ui/live-budget.ts`](src/ui/live-budget.ts) | Streamed rows the live region can show without a screen repaint |
 | [`src/ui/visual-rows.ts`](src/ui/visual-rows.ts) | Row counting and clamping that match how the terminal wraps |
-| [`src/ui/synchronized-output.ts`](src/ui/synchronized-output.ts) | One Ink frame as one synchronized terminal write, the screen switch, and the frame hook the handover sequences against |
+| [`src/ui/synchronized-output.ts`](src/ui/synchronized-output.ts) | One Ink frame as one synchronized terminal write, the screen switch and clear, and the frame hook the handover sequences against |
 | [`src/ui/frame-anchor.ts`](src/ui/frame-anchor.ts) | Padding that keeps a frame's bottom on the terminal's bottom row once the screen is full |
 | [`src/ui/TranscriptScreen.tsx`](src/ui/TranscriptScreen.tsx) | The full-screen transcript's scrolling window |
 | [`src/ui/render-to-lines.ts`](src/ui/render-to-lines.ts) | Painting a tree to rows without a terminal, for that window |
 | [`cordis.patch.yml`](cordis.patch.yml) | The terminal patch over `dsh-base` |
-| [`tests/pty.e2e.ts`](tests/pty.e2e.ts) | The real profile inside a pty over the mock LLM server (needs built `lib/`) |
+| [`tests/pty.e2e.ts`](tests/pty.e2e.ts) | The real profile inside a pty over the mock LLM server, launched twice so `/resume` continues the first run (needs built `lib/`) |
 
 ### Invariant ownership
 
@@ -158,7 +166,9 @@ The runner adds nothing to the request prefix; it only drives user messages thro
 
 These limits say when the terminal does not fit. They are current package constraints, not a backlog.
 
-- **One agent per process** — no session picker or multi-agent tabs; `--resume` takes an exact session id.
+- **One agent at a time** — no multi-agent tabs; `/resume` replaces the conversation on screen, and the session left behind is released rather than kept running.
+- **The picker knows headers and cached titles only** — it lists every top-level session of the workspace, including ones a launch left blank, and shows a session by id when its title is not in the projection cache; it never reads a log to find out more.
+- **Switching erases the terminal's scrollback** — the conversation left behind stays in its session log, not in the terminal's history.
 - **Text input only** — no image attachments, mouse, or bracketed-paste handling beyond folding pasted newlines into spaces. The caret is drawn, not the terminal's own: Ink hides the real cursor for the whole run, so an input method places its candidate window where the cursor was last left — after the frame — rather than under the text being composed. Putting the real cursor on the caret needs the row and column of the prompt inside the painted frame, plus save/restore around every frame so Ink's relative erase still starts where it expects.
 - **One key per read** — Ink parses one key from each chunk it reads, so arrow presses that arrive together (a held key, a fast repeat) move the caret once.
 - **One-shot approvals** — the approval seam has no `allow-always`; `bypass` mode is the only way to stop prompting.

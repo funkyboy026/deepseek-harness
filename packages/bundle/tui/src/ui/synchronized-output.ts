@@ -30,6 +30,9 @@ const ENTER_ALTERNATE_SCREEN = '\u001B[?1049h'
 /** Switch back to the main screen buffer and restore the cursor. */
 const LEAVE_ALTERNATE_SCREEN = '\u001B[?1049l'
 
+/** Erase the screen and the scrollback, then put the cursor on the top-left cell. */
+const CLEAR_SCREEN = '\u001B[2J\u001B[3J\u001B[H'
+
 /**
  * How long a task queued with `afterFrame` waits for a frame that never comes.
  * Ink throttles its renders to 32ms, so two periods is long enough for a render
@@ -56,6 +59,13 @@ export interface SynchronizedStdout {
    * as Ink paints them; the main screen's anchoring resumes on return.
    */
   switchScreen: (alternate: boolean) => void
+  /**
+   * Erase the main screen and its scrollback after the frame being composed,
+   * and anchor the frames that follow as if the run had just started. The
+   * caller unmounts the Ink instance that painted the erased rows first, since
+   * a later frame of it would erase and reprint rows that are no longer there.
+   */
+  clearScreen: () => void
 }
 
 /**
@@ -101,6 +111,12 @@ export function synchronizedStdout(target: NodeJS.WriteStream): SynchronizedStdo
     target.write(next ? ENTER_ALTERNATE_SCREEN : LEAVE_ALTERNATE_SCREEN)
   }
 
+  const clearScreen = (): void => {
+    flush()
+    anchor = INITIAL_ANCHOR
+    target.write(CLEAR_SCREEN)
+  }
+
   const afterFrame = (task: () => void): void => {
     const timer = setTimeout(() => {
       waiting = waiting.filter(entry => entry.task !== task)
@@ -132,5 +148,5 @@ export function synchronizedStdout(target: NodeJS.WriteStream): SynchronizedStdo
     },
   })
 
-  return { stream, flush, afterFrame, switchScreen }
+  return { stream, flush, afterFrame, switchScreen, clearScreen }
 }

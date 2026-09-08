@@ -123,3 +123,27 @@ describe('screen switch', () => {
     expect(writes.at(-1)).toBe(`${BEGIN}${erase(31)}${'\n'.repeat(29)}prompt\n${END}`)
   })
 })
+
+describe('screen clear', () => {
+  const CLEAR = '\u001B[2J\u001B[3J\u001B[H'
+  const erase = (count: number): string => '\u001B[2K\u001B[1A'.repeat(count - 1) + '\u001B[2K\u001B[G'
+
+  it('writes the clear after the frame it was called behind', () => {
+    const { stream, writes } = target()
+    const synced = synchronizedStdout(stream)
+    synced.stream.write('last\n')
+    synced.clearScreen()
+    expect(writes).toEqual([`${BEGIN}last\n${END}`, CLEAR])
+  })
+
+  it('starts anchoring afresh, so a frame after the clear is not padded up to the rows before it', async () => {
+    const { stream, writes } = target()
+    const synced = synchronizedStdout(stream)
+    synced.stream.write('row\n'.repeat(30))
+    await settle()
+    synced.clearScreen()
+    synced.stream.write(`${erase(2)}prompt\n`)
+    await settle()
+    expect(writes.at(-1)).toBe(`${BEGIN}${erase(2)}prompt\n${END}`)
+  })
+})

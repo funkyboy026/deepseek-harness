@@ -59,6 +59,15 @@
     },
     {
       "path": "../../todo/tool-todo"
+    },
+    {
+      "path": "../../session/session-persistence"
+    },
+    {
+      "path": "../../session/session-projection-cache"
+    },
+    {
+      "path": "../../session/session-title"
     }
   ]
 }

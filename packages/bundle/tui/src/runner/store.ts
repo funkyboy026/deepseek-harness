@@ -6,8 +6,9 @@
  */
 
 import type { CommandDescriptor } from '@deepseek-ai/dsh-commands'
-import type { SessionEvent } from '@deepseek-ai/dsh-session'
+import type { SessionEvent, SessionId } from '@deepseek-ai/dsh-session'
 import type { AskUserQuestionAnswer, AskUserQuestionItem } from '@deepseek-ai/dsh-user-questions'
+import { assertNever } from '@deepseek-ai/dsh-util-values'
 import { applyEvent } from '../model/transcript.ts'
 import type { Presenters, TranscriptState } from '../model/transcript.ts'
 
@@ -27,10 +28,29 @@ export interface PendingQuestion {
   resolve: (answer: AskUserQuestionAnswer) => void
 }
 
+/** One earlier session the `/resume` picker offers. */
+export interface SessionChoice {
+  id: SessionId
+  /** The session's latest title, or `undefined` for a session that never got one. */
+  title: string | undefined
+  /** When the session was created, in Unix epoch milliseconds. */
+  createdAt: number
+}
+
+/** The `/resume` picker waiting for the human. */
+export interface PendingResume {
+  id: number
+  /** The sessions on offer, newest first. */
+  sessions: readonly SessionChoice[]
+  /** Settles with the chosen session, or `undefined` when the human cancels. */
+  resolve: (id: SessionId | undefined) => void
+}
+
 /** One modal, shown FIFO. */
 export type Dialog =
   | { kind: 'approval'; approval: PendingApproval }
   | { kind: 'question'; question: PendingQuestion }
+  | { kind: 'resume'; picker: PendingResume }
 
 /** How the terminal answers permission asks: prompt the human, or allow every ask without a dialog. */
 export type PermissionMode = 'ask' | 'bypass'
@@ -65,8 +85,26 @@ export interface UiState {
   commands: readonly CommandDescriptor[]
 }
 
+let dialogSeq = 0
+
+/**
+ * Mint the next dialog id. Every dialog kind draws from this one counter, so
+ * a dialog is removed by id without regard to which module queued it.
+ * @returns an id no earlier dialog of this process had.
+ */
+export function nextDialogId(): number {
+  dialogSeq += 1
+  return dialogSeq
+}
+
 function dialogId(dialog: Dialog): number {
-  return dialog.kind === 'approval' ? dialog.approval.id : dialog.question.id
+  switch (dialog.kind) {
+    case 'approval': return dialog.approval.id
+    case 'question': return dialog.question.id
+    case 'resume': return dialog.picker.id
+    /* v8 ignore next -- closed-union exhaustiveness guard */
+    default: return assertNever(dialog, 'dialog')
+  }
 }
 
 /** Immutable UI state holder with change notification. */
@@ -114,6 +152,18 @@ export class TuiStore {
     const transcript = applyEvent(this.state.transcript, event, presenters)
     if (transcript === this.state.transcript) return
     this.set({ ...this.state, transcript })
+  }
+
+  /**
+   * Show another session in place of the current one: its folded transcript
+   * replaces the current one and everything the current session left in the
+   * live region (dialogs, the notice, the running status, the screen) is
+   * dropped. Run-wide settings the human chose (the permission mode, the
+   * expansion toggle) and the command roster stay.
+   * @param transcript - the fold of the session now shown.
+   */
+  openSession(transcript: TranscriptState): void {
+    this.set({ ...this.state, transcript, screen: { kind: 'main' }, dialogs: [], status: 'idle', notice: undefined })
   }
 
   /**

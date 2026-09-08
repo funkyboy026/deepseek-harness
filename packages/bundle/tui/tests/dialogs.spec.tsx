@@ -1,10 +1,13 @@
 /** Approval and question dialogs answer through keys. */
 
+import type { SessionId } from '@deepseek-ai/dsh-session'
 import { render } from 'ink-testing-library'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { TranscriptItem } from '../src/model/transcript.ts'
+import type { SessionChoice } from '../src/runner/store.ts'
 import { ApprovalDialog } from '../src/ui/ApprovalDialog.tsx'
 import { QuestionDialog } from '../src/ui/QuestionDialog.tsx'
+import { ResumeDialog } from '../src/ui/ResumeDialog.tsx'
 
 /** Yield past React's passive-effect flush so `useInput` is subscribed and renders land. */
 const tick = (): Promise<void> => new Promise(resolve => setTimeout(resolve, 5))
@@ -162,5 +165,85 @@ describe('<QuestionDialog/>', () => {
     stdin.write('\x1b')
     await tick()
     expect(onAnswer).toHaveBeenCalledWith({ answers: [{ id: 'p', selected: ['Approve'] }, { id: 'd', selected: [] }] })
+  })
+})
+
+describe('<ResumeDialog/>', () => {
+  const HOUR = 3_600_000
+  const NOW = 1_700_000_000_000
+  const session = (id: string, title: string | undefined, ageMs: number): SessionChoice => (
+    { id: id as SessionId, title, createdAt: NOW - ageMs }
+  )
+  const sessions = [session('session-aaaaaaaa-1111', 'Fix the login bug', 2 * HOUR), session('session-bbbbbbbb-2222', undefined, 3 * 24 * HOUR)]
+
+  async function mount(list: readonly SessionChoice[]) {
+    const onPick = vi.fn()
+    const view = render(<ResumeDialog picker={{ id: 1, sessions: list, resolve: () => {} }} onPick={onPick} />)
+    await tick()
+    return { ...view, onPick }
+  }
+
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: NOW }) })
+  afterEach(() => { vi.useRealTimers() })
+
+  it('lists each session with its age, its title or id, and the cursor on the first', async () => {
+    const { lastFrame } = await mount(sessions)
+    const frame = lastFrame() ?? ''
+    expect(frame).toContain('Resume a session')
+    expect(frame).toMatch(/❯ +2h ago +Fix the login bug/)
+    expect(frame).toMatch(/ {2}3d ago +session-bbbbbbbb-2222/)
+    expect(frame).toContain('↑↓ move · enter resume · esc cancel')
+  })
+
+  it('resumes the highlighted session on enter after moving the cursor', async () => {
+    const { stdin, onPick, lastFrame } = await mount(sessions)
+    stdin.write('\x1b[B')
+    await tick()
+    expect(lastFrame()).toMatch(/❯ +3d ago/)
+    stdin.write('j')
+    await tick()
+    stdin.write('k')
+    await tick()
+    stdin.write('\x1b[A')
+    await tick()
+    expect(lastFrame()).toMatch(/❯ +2h ago/)
+    stdin.write('\x1b[B')
+    await tick()
+    stdin.write('\r')
+    await tick()
+    expect(onPick).toHaveBeenCalledWith('session-bbbbbbbb-2222')
+  })
+
+  it('cancels on escape and ignores every other key', async () => {
+    const { stdin, onPick, lastFrame } = await mount(sessions)
+    stdin.write('x')
+    await tick()
+    expect(onPick).not.toHaveBeenCalled()
+    expect(lastFrame()).toMatch(/❯ +2h ago/)
+    stdin.write('\x1b')
+    await tick()
+    expect(onPick).toHaveBeenCalledWith(undefined)
+  })
+
+  it('says so when there is nothing to resume and closes on enter', async () => {
+    const { stdin, onPick, lastFrame } = await mount([])
+    expect(lastFrame()).toContain('no other sessions in this workspace')
+    stdin.write('\r')
+    await tick()
+    expect(onPick).toHaveBeenCalledWith(undefined)
+  })
+
+  it('scrolls a window of ten rows with the cursor', async () => {
+    const many = Array.from({ length: 12 }, (_, index) => session(`session-${String(index).padStart(2, '0')}`, `Session ${index}`, index * HOUR))
+    const { stdin, lastFrame } = await mount(many)
+    expect(lastFrame()).toContain('session-09')
+    expect(lastFrame()).not.toContain('session-10')
+    for (let i = 0; i < 11; i += 1) {
+      stdin.write('j')
+      await tick()
+    }
+    expect(lastFrame()).toMatch(/❯ .*Session 11/)
+    expect(lastFrame()).toContain('session-02')
+    expect(lastFrame()).not.toContain('session-01')
   })
 })

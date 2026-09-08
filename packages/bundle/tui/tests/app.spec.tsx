@@ -90,6 +90,18 @@ describe('<App/>', () => {
     expect(answer).toHaveBeenCalledWith({ answers: [{ id: 'q', selected: ['A'] }] })
   })
 
+  it('shows the resume picker and hands the choice to its store entry', async () => {
+    const { stdin, lastFrame, store } = await mount()
+    const pick = vi.fn()
+    store.pushDialog({ kind: 'resume', picker: { id: 3, sessions: [{ id: 'session-b' as never, title: 'Earlier work', createdAt: Date.now() }], resolve: pick } })
+    await tick()
+    expect(lastFrame()).toContain('Resume a session')
+    expect(lastFrame()).toContain('Earlier work')
+    stdin.write('\r')
+    await tick()
+    expect(pick).toHaveBeenCalledWith('session-b')
+  })
+
   it('submits prompts, recalls history, and wires the global keys', async () => {
     const { stdin, lastFrame, store, onSubmit, onCancel, onExit } = await mount()
     stdin.write('hi')

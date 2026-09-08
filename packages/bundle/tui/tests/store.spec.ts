@@ -53,3 +53,31 @@ describe('TuiStore', () => {
     expect(store.getSnapshot().notice).toBeUndefined()
   })
 })
+
+describe('TuiStore.openSession', () => {
+  it('replaces the transcript and per-session state while keeping the run-wide settings', () => {
+    const store = new TuiStore(initialState, 'bypass')
+    store.applyEvent({ type: 'turn/start', seq: 1, time: 1, data: { turn: 1 } } as SessionEvent, noPresenters)
+    store.setStatus('running')
+    store.pushDialog({ kind: 'approval', approval: { id: 1, toolName: 'bash', resolve: () => {} } })
+    store.setNotice('stale')
+    store.toggleExpanded()
+    store.setCommands([{ name: 'resume', description: 'd' }])
+    const listener = vi.fn()
+    store.subscribe(listener)
+    const resumed = { ...initialState, activeTurn: 7 }
+    store.openSession(resumed)
+    expect(listener).toHaveBeenCalledTimes(1)
+    expect(store.getSnapshot()).toMatchObject({
+      transcript: resumed,
+      dialogs: [],
+      notice: undefined,
+      status: 'idle',
+      screen: { kind: 'main' },
+      permissionMode: 'bypass',
+      expanded: true,
+      commands: [{ name: 'resume' }],
+    })
+    expect(store.getSnapshot().transcript).toBe(resumed)
+  })
+})
