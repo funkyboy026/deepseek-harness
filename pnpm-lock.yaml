@@ -1483,6 +1483,9 @@ importers:
       react:
         specifier: ^18.2.0
         version: 18.3.1
+      string-width:
+        specifier: ^7.2.0
+        version: 7.2.0
       wrap-ansi:
         specifier: ^9.0.0
         version: 9.0.2

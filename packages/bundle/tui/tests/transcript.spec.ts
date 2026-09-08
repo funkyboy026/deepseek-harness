@@ -119,6 +119,17 @@ describe('transcript fold', () => {
     expect(liveText(s.streaming)).toBe('after')
   })
 
+  it('holds a running table back the same way', () => {
+    const delta = (text: string): SessionEvent => ev('assistant/chunk', { turn: 1, step: 1, chunk: { type: 'text-delta', index: 0, text } })
+    let table = applyEvent(initialState, ev('turn/start', { turn: 1 }), noPresenters)
+    // Every later row can widen a column, so no row of the table may settle early.
+    table = applyEvent(table, delta('intro\n| a |\n|---|\n| 1 |\n'), noPresenters)
+    expect(table.completed.map(item => item.kind === 'assistant' ? item.text : item.kind)).toEqual(['intro'])
+    expect(liveText(table.streaming)).toBe('| a |\n|---|\n| 1 |\n')
+    table = applyEvent(table, delta('after\nnext'), noPresenters)
+    expect(table.completed[1]).toMatchObject({ text: '| a |\n|---|\n| 1 |\nafter' })
+  })
+
   it('rejoins the parts of a replayed answer so a resumed log renders one row per turn', () => {
     const events = [
       ev('turn/start', { turn: 1 }),

@@ -11,6 +11,7 @@ import type { TodoItem } from '@deepseek-ai/dsh-tool-todo/types'
 import type { ToolCallView, ToolResult, ToolResultView } from '@deepseek-ai/dsh-tools'
 // Empty type imports carry the `command/*` SessionEventMap merge into this module's switch.
 import type {} from '@deepseek-ai/dsh-commands'
+import { unsettledFrom } from '../ui/markdown-blocks.ts'
 
 /** A completed tool call's model-facing content plus the tool's optional result view. */
 export interface ToolOutcome {
@@ -83,18 +84,14 @@ export function liveText(streaming: Streaming | undefined): string {
 
 /**
  * Lines that can no longer change: everything before the line still being
- * written, stopping at an unclosed code fence because its rendering depends on
- * text that has not arrived.
+ * written, stopping where a construct's rendering depends on text that has not
+ * arrived. The Markdown grammar owns which constructs those are.
  * @param lines - the step's text, split on newlines.
  * @returns the count of leading lines safe to send to scrollback.
  */
 function settleableLines(lines: readonly string[]): number {
   const finished = lines.length - 1
-  let fence: number | undefined
-  for (const [index, line] of lines.slice(0, finished).entries()) {
-    if (line.startsWith('```')) fence = fence === undefined ? index : undefined
-  }
-  return fence ?? finished
+  return unsettledFrom(lines.slice(0, finished)) ?? finished
 }
 
 /** The whole transcript: immutable, replaced on every change. */
