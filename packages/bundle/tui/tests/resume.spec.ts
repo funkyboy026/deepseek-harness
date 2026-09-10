@@ -4,7 +4,7 @@ import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import type { Agent, AgentHandle, ResumeAgentOptions } from '@deepseek-ai/dsh-agent'
 import type { CommandDefinition, CommandResult } from '@deepseek-ai/dsh-commands'
-import { SessionLogOffset } from '@deepseek-ai/dsh-session'
+import { SESSION_FORMAT_VERSION, SessionLogOffset } from '@deepseek-ai/dsh-session'
 import type { SessionHeader, SessionId } from '@deepseek-ai/dsh-session'
 import { describe, expect, it, vi } from 'vitest'
 import { initialState } from '../src/model/transcript.ts'
@@ -16,7 +16,7 @@ const tick = (): Promise<void> => new Promise(resolve => setTimeout(resolve, 0))
 const signal = (): AbortSignal => new AbortController().signal
 
 function header(id: string, overrides: Partial<SessionHeader> = {}): SessionHeader {
-  return { version: 0, id: id as SessionId, createdAt: 1_000, cwd: '/w', isSeeded: false, ...overrides }
+  return { version: SESSION_FORMAT_VERSION, id: id as SessionId, createdAt: 1_000, cwd: '/w', isSeeded: false, ...overrides }
 }
 
 const snapshot = (id: string, overrides: Partial<SessionHeader> = {}) => ({ header: header(id, overrides), revision: 'r' as never })

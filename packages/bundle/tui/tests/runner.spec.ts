@@ -1,7 +1,7 @@
 /** The tui-runner plugin: agent creation/resume, session feed wiring, exit paths. */
 
 import { Context } from '@deepseek-ai/cordis'
-import AgentRegistry, { Inbox } from '@deepseek-ai/dsh-agent'
+import AgentRegistry from '@deepseek-ai/dsh-agent'
 import type { Agent, AgentHandle, CreateAgentOptions, ResumeAgentOptions } from '@deepseek-ai/dsh-agent'
 import AgentDefaultModelConfig from '@deepseek-ai/dsh-agent-default-model'
 import { parseCommand } from '@deepseek-ai/dsh-commands'
@@ -75,7 +75,7 @@ async function bench(options: BenchOptions = {}) {
       id: session.id,
       options: {},
       session,
-      inbox: new Inbox(session, { inserted: () => {}, discarded: () => {}, claimed: () => {} }),
+      inbox: { nextTurn: [], nextStep: [] } as never,
       status: 'idle',
       ctx: agentCtx,
       cancel,
@@ -92,7 +92,7 @@ async function bench(options: BenchOptions = {}) {
   ctx.agents.setFactory({
     async createAgent(ownerCtx, createOptions) {
       const handle = makeAgent(ownerCtx, createOptions.sessionId, createOptions.meta)
-      await createOptions.setup?.(handle.agent.ctx)
+      await createOptions.setup?.(handle.agent.ctx, handle.agent)
       return handle
     },
     async resume(ownerCtx, resumeOptions) {
@@ -106,7 +106,7 @@ async function bench(options: BenchOptions = {}) {
         session.append('turn/start', { turn: 1 })
         session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
       })
-      await resumeOptions.setup?.(handle.agent.ctx)
+      await resumeOptions.setup?.(handle.agent.ctx, handle.agent)
       return handle
     },
   })
