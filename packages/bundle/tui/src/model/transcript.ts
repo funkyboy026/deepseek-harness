@@ -1,10 +1,12 @@
 /**
- * Pure fold of durable session events into the terminal transcript. `applyEvent`
- * returns the same reference for events it does not read, so the store can gate
- * re-renders on `Object.is`.
+ * Pure fold of the terminal transcript from its two inputs: durable session
+ * events, and the process-local assistant-stream frames that carry a model
+ * answer while it is still arriving. Both folds return the same reference for
+ * input they do not read, so the store can gate re-renders on `Object.is`.
  * @module @deepseek-ai/dsh-tui/src/model/transcript
  */
 
+import type { AssistantStreamFrame } from '@deepseek-ai/dsh-agent'
 import type { ContentBlock } from '@deepseek-ai/dsh-llm'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import type { TodoItem } from '@deepseek-ai/dsh-tool-todo/types'
@@ -32,6 +34,12 @@ export type TranscriptItem =
     interrupted: boolean
     /** A later part of a turn already in scrollback; it renders indented instead of behind the `⏺` lead. */
     continued?: true
+    /**
+     * Which part of one streamed answer this row is, counting from 1. Rows the
+     * live region settled share the seq of the row before them, so `part` is
+     * what separates them; a whole answer carries none.
+     */
+    part?: number
   }
   | {
     kind: 'tool'
@@ -104,6 +112,13 @@ export interface TranscriptState {
   turnStartedAt: number | undefined
   usage: { input: number; output: number }
   todos: readonly TodoItem[]
+  /**
+   * How many rows the live region has settled into scrollback over the whole
+   * transcript. It never resets, so `part` stays unique across the answers of
+   * one session even when two attempts settle rows without a durable row
+   * between them.
+   */
+  settledParts: number
 }
 
 /** Presenter access the fold needs; the runner binds these to `ctx.tools`. */
@@ -121,6 +136,7 @@ export const initialState: TranscriptState = Object.freeze({
   turnStartedAt: undefined,
   usage: { input: 0, output: 0 },
   todos: [],
+  settledParts: 0,
 })
 
 function textOf(content: readonly ContentBlock[]): string {
@@ -159,26 +175,33 @@ function contextLabel(source: Exclude<SessionEvent<'user/message'>['data']['sour
  * Move the lines that can no longer change out of the live region and into
  * scrollback, so a reader can scroll back to them while the answer is still
  * arriving and the live region only repaints the line still being written.
+ *
+ * A settled row has no producing event: the attempt commits its
+ * `assistant/message` only after the whole answer arrives. It therefore takes
+ * the seq of the row before it and a `part` from the transcript's monotone
+ * counter, which together stay unique for the life of the transcript.
  * @param state - the transcript carrying the grown streaming buffer.
  * @param live - that same streaming buffer.
- * @param seq - the delta event's seq, which becomes the settled row's id.
  * @returns the transcript with the newly settled part appended, or `state` when nothing settled.
  */
-function settle(state: TranscriptState, live: Streaming, seq: number): TranscriptState {
+function settle(state: TranscriptState, live: Streaming): TranscriptState {
   const lines = live.text.split('\n')
   const settledLines = settleableLines(lines)
   if (settledLines <= live.settledLines) return state
+  const part = state.settledParts + 1
   const item: TranscriptItem = {
     kind: 'assistant',
-    seq,
+    seq: state.completed.at(-1)?.seq ?? 0,
     text: lines.slice(live.settledLines, settledLines).join('\n'),
     reasoning: live.reasoningSettled ? '' : live.reasoning,
     interrupted: false,
+    part,
     ...live.settledLines === 0 ? {} : { continued: true as const },
   }
   return {
     ...state,
     completed: [...state.completed, item],
+    settledParts: part,
     // Only reasoning that actually went to scrollback is settled; a step whose
     // reasoning arrives with the finished message has none to hold back yet.
     streaming: { ...live, settledLines, reasoningSettled: live.reasoningSettled || live.reasoning !== '' },
@@ -214,19 +237,11 @@ export function applyEvent(state: TranscriptState, event: SessionEvent, presente
         : { kind: 'context', seq: event.seq, label: contextLabel(source) }
       return { ...state, completed: [...state.completed, item] }
     }
-    case 'assistant/chunk': {
-      const chunk = event.data.chunk
-      const live: Streaming = state.streaming ?? { text: '', settledLines: 0, reasoning: '', reasoningSettled: false, pendingToolNames: [] }
-      if (chunk.type === 'text-delta') {
-        const grown: Streaming = { ...live, text: live.text + chunk.text }
-        return settle({ ...state, streaming: grown }, grown, event.seq)
-      }
-      if (chunk.type === 'reasoning-delta') return { ...state, streaming: { ...live, reasoning: live.reasoning + chunk.text } }
-      if (chunk.type === 'tool-call-delta' && chunk.name !== undefined && !live.pendingToolNames.includes(chunk.name)) {
-        return { ...state, streaming: { ...live, pendingToolNames: [...live.pendingToolNames, chunk.name] } }
-      }
-      return state
-    }
+    case 'assistant/attempt':
+      // An attempt that committed no surface message: its live text keeps
+      // whatever already reached scrollback, and the retry streams into a
+      // fresh buffer instead of continuing the abandoned one.
+      return state.streaming === undefined ? state : { ...state, streaming: undefined }
     case 'assistant/message': {
       const { message, usage, interrupted } = event.data
       const settled = state.streaming?.settledLines ?? 0
@@ -304,34 +319,41 @@ export function applyEvent(state: TranscriptState, event: SessionEvent, presente
 }
 
 /**
- * Fold a whole log, used for `--resume` initial state.
+ * Fold one live assistant-stream frame. These frames are process-local and
+ * transient: they carry the answer while it arrives, and the attempt's durable
+ * `assistant/message` or `assistant/attempt` closes the live buffer afterwards.
+ * A resumed log therefore replays no frames at all.
+ * @param state - the current transcript.
+ * @param frame - one ordered start, chunk, or end publication.
+ * @returns the next transcript, or `state` itself when the frame changes nothing on screen.
+ */
+export function applyStreamFrame(state: TranscriptState, frame: AssistantStreamFrame): TranscriptState {
+  // `start` and `end` bracket an attempt the durable settlement already
+  // accounts for; only the chunks in between move the live region.
+  if (frame.type !== 'chunk') return state
+  const chunk = frame.chunk
+  const live: Streaming = state.streaming ?? { text: '', settledLines: 0, reasoning: '', reasoningSettled: false, pendingToolNames: [] }
+  if (chunk.type === 'text-delta') {
+    const grown: Streaming = { ...live, text: live.text + chunk.text }
+    return settle({ ...state, streaming: grown }, grown)
+  }
+  if (chunk.type === 'reasoning-delta') return { ...state, streaming: { ...live, reasoning: live.reasoning + chunk.text } }
+  if (chunk.type === 'tool-call-delta' && chunk.name !== undefined && !live.pendingToolNames.includes(chunk.name)) {
+    return { ...state, streaming: { ...live, pendingToolNames: [...live.pendingToolNames, chunk.name] } }
+  }
+  return state
+}
+
+/**
+ * Fold a whole log, used for `--resume` initial state. A durable log carries
+ * each answer as one `assistant/message` and no deltas, so a resumed answer
+ * arrives already whole: the fold never splits it into the parts the live run
+ * settled, and a resumed render stays proportional to the conversation rather
+ * than to its line count.
  * @param events - the session's events in seq order.
  * @param presenters - tool presenters bound to the agent's scope.
  * @returns the folded transcript.
  */
 export function foldEvents(events: readonly SessionEvent[], presenters: Presenters): TranscriptState {
-  const state = events.reduce((current, event) => applyEvent(current, event, presenters), initialState)
-  return { ...state, completed: rejoinSettledParts(state.completed) }
-}
-
-/**
- * Rejoin the parts one answer settled into scrollback while it streamed. A
- * resumed log replays every delta, so the fold splits each answer the same way
- * the live run did; the terminal only ever showed those parts as one block, and
- * one row per answer keeps a resumed render proportional to the conversation
- * rather than to its line count.
- * @param items - the replayed rows, in order.
- * @returns the rows with each answer's parts joined back together.
- */
-function rejoinSettledParts(items: readonly TranscriptItem[]): readonly TranscriptItem[] {
-  const rejoined: TranscriptItem[] = []
-  for (const item of items) {
-    const previous = rejoined.at(-1)
-    if (item.kind !== 'assistant' || item.continued !== true || previous?.kind !== 'assistant') {
-      rejoined.push(item)
-      continue
-    }
-    rejoined[rejoined.length - 1] = { ...previous, text: `${previous.text}\n${item.text}`, interrupted: item.interrupted }
-  }
-  return rejoined
+  return events.reduce((current, event) => applyEvent(current, event, presenters), initialState)
 }

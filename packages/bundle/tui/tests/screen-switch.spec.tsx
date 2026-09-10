@@ -12,7 +12,7 @@ import { initialState } from '../src/model/transcript.ts'
 import { TuiStore } from '../src/runner/store.ts'
 import { App } from '../src/ui/App.tsx'
 import { synchronizedStdout } from '../src/ui/synchronized-output.ts'
-import { ev } from './fixtures/events.ts'
+import { ev, frame } from './fixtures/events.ts'
 import { fakeStdin, fakeStdout } from './fixtures/streams.ts'
 import type { FakeStdin } from './fixtures/streams.ts'
 
@@ -26,7 +26,7 @@ const settle = (): Promise<void> => new Promise(resolve => setTimeout(resolve, 1
 function mount(rows: number | null = 20): { store: TuiStore; stdin: FakeStdin; writes: string[]; exits: number; unmount: () => void } {
   const store = new TuiStore(initialState)
   store.applyEvent(ev('user/message', 1, { id: 'm1', role: 'user', content: [{ type: 'text', text: 'question' }], source: { kind: 'user' } }), noPresenters)
-  store.applyEvent(ev('assistant/chunk', 2, { turn: 1, step: 1, chunk: { type: 'text-delta', index: 0, text: 'settled one\nsettled two\n' } }), noPresenters)
+  store.applyStreamFrame(frame({ type: 'text-delta', index: 0, text: 'settled one\nsettled two\n' }, 2))
   store.applyEvent(ev('assistant/message', 3, {
     turn: 1,
     step: 1,

@@ -30,7 +30,7 @@ Package tests cover the fold, presenter binding, store, key table, input routing
 
 ## Related
 
-The earlier terminal package (`@deepseek-ai/dsh-tui` under the former `ui` group) was deleted by the [TUI package removal](../simplification/2026-08-04-remove-tui-package.md), which set the bar for any successor: a named product, an explicit package boundary, a concrete interaction provider, and assembled lifecycle acceptance. This bundle is that successor: `dsh --profile tui` is the product, `packages/bundle/tui` the boundary, the two waterfall answerers the interaction provider, and the pty smoke the assembled acceptance.
+The earlier terminal package (`@deepseek-ai/dsh-tui` under the former `ui` group) was deleted by the [TUI package removal](../../archived/simplification/2026-08-04-remove-tui-package.md), which set the bar for any successor: a named product, an explicit package boundary, a concrete interaction provider, and assembled lifecycle acceptance. This bundle is that successor: `dsh --profile tui` is the product, `packages/bundle/tui` the boundary, the two waterfall answerers the interaction provider, and the pty smoke the assembled acceptance.
 
 ## Alternatives considered
 

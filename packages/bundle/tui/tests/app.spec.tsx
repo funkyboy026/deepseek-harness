@@ -7,7 +7,7 @@ import { CTRL_C_NOTICE, handleKey } from '../src/runner/keys.ts'
 import type { KeyActions } from '../src/runner/keys.ts'
 import { TuiStore } from '../src/runner/store.ts'
 import { App } from '../src/ui/App.tsx'
-import { ev } from './fixtures/events.ts'
+import { ev, frame } from './fixtures/events.ts'
 
 /** Yield past React's passive-effect flush so `useInput` is subscribed and renders land. */
 const tick = (): Promise<void> => new Promise(resolve => setTimeout(resolve, 5))
@@ -50,11 +50,11 @@ describe('<App/>', () => {
     // While the turn runs, the status line carries the spinner instead of the mode hint.
     expect(lastFrame()).toMatch(/· Thinking… \(\d+s · esc to interrupt\) +p\/m · ↑ 0  ↓ 0/)
     expect(lastFrame()).not.toContain('shift+tab to cycle')
-    store.applyEvent(ev('assistant/chunk', 4, { turn: 1, step: 1, chunk: { type: 'tool-call-delta', index: 1, id: 'c', name: 'bash', argumentsDelta: '' } }), noPresenters)
+    store.applyStreamFrame(frame({ type: 'tool-call-delta', index: 1, id: 'c', name: 'bash', argumentsDelta: '' }, 4))
     await tick()
     expect(lastFrame()).toContain('⏺ bash…')
     expect(lastFrame()).not.toContain('⏺ partial')
-    store.applyEvent(ev('assistant/chunk', 3, { turn: 1, step: 1, chunk: { type: 'text-delta', index: 0, text: 'partial' } }), noPresenters)
+    store.applyStreamFrame(frame({ type: 'text-delta', index: 0, text: 'partial' }, 3))
     store.applyEvent(ev('tool/call', 5, { turn: 1, step: 1, callId: 'c2', name: 'read', arguments: '{}' }), noPresenters)
     store.applyEvent(ev('todo/write', 6, { todos: [{ content: 'one', status: 'pending' }, { content: 'two', status: 'in_progress' }, { content: 'three', status: 'completed' }] }), noPresenters)
     await tick()

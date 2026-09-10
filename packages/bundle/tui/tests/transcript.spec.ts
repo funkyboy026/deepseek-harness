@@ -1,8 +1,9 @@
 /** Pure fold of session events into the transcript state. */
 
+import type { AssistantStreamFrame } from '@deepseek-ai/dsh-agent'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import { describe, expect, it } from 'vitest'
-import { applyEvent, foldEvents, initialState, liveText } from '../src/model/transcript.ts'
+import { applyEvent, applyStreamFrame, foldEvents, initialState, liveText } from '../src/model/transcript.ts'
 import type { Presenters } from '../src/model/transcript.ts'
 
 const noPresenters: Presenters = { call: () => undefined, result: () => undefined }
@@ -13,6 +14,14 @@ let seq = 0
 function ev(type: SessionEvent['type'], data: unknown): SessionEvent {
   seq += 1
   return { type, seq, time: 1_000 + seq, data } as SessionEvent
+}
+
+let frameIndex = 0
+
+/** Build one live chunk frame; fixtures carry only the fields the fold reads. */
+function frame(chunk: unknown): AssistantStreamFrame {
+  frameIndex += 1
+  return { type: 'chunk', attemptId: 'attempt', revision: 1, index: frameIndex, time: 2_000 + frameIndex, chunk } as AssistantStreamFrame
 }
 
 const user = (text: string): SessionEvent =>
@@ -69,12 +78,12 @@ describe('transcript fold', () => {
 
   it('accumulates chunk deltas into the streaming buffer and drops it on assistant/message', () => {
     let s = applyEvent(initialState, ev('turn/start', { turn: 1 }), noPresenters)
-    s = applyEvent(s, ev('assistant/chunk', { turn: 1, step: 1, chunk: { type: 'reasoning-delta', index: 0, text: 'think ' } }), noPresenters)
-    s = applyEvent(s, ev('assistant/chunk', { turn: 1, step: 1, chunk: { type: 'text-delta', index: 1, text: 'hel' } }), noPresenters)
-    s = applyEvent(s, ev('assistant/chunk', { turn: 1, step: 1, chunk: { type: 'text-delta', index: 1, text: 'lo' } }), noPresenters)
-    s = applyEvent(s, ev('assistant/chunk', { turn: 1, step: 1, chunk: { type: 'tool-call-delta', index: 2, id: 'c1', name: 'bash', argumentsDelta: '{' } }), noPresenters)
-    s = applyEvent(s, ev('assistant/chunk', { turn: 1, step: 1, chunk: { type: 'tool-call-delta', index: 2, id: 'c1', argumentsDelta: '}' } }), noPresenters)
-    const unchanged = applyEvent(s, ev('assistant/chunk', { turn: 1, step: 1, chunk: { type: 'usage', usage: { inputTokens: 1, outputTokens: 1 } } }), noPresenters)
+    s = applyStreamFrame(s, frame({ type: 'reasoning-delta', index: 0, text: 'think ' }))
+    s = applyStreamFrame(s, frame({ type: 'text-delta', index: 1, text: 'hel' }))
+    s = applyStreamFrame(s, frame({ type: 'text-delta', index: 1, text: 'lo' }))
+    s = applyStreamFrame(s, frame({ type: 'tool-call-delta', index: 2, id: 'c1', name: 'bash', argumentsDelta: '{' }))
+    s = applyStreamFrame(s, frame({ type: 'tool-call-delta', index: 2, id: 'c1', argumentsDelta: '}' }))
+    const unchanged = applyStreamFrame(s, frame({ type: 'usage', usage: { inputTokens: 1, outputTokens: 1 } }))
     expect(unchanged).toBe(s)
     expect(s.streaming).toEqual({ text: 'hello', settledLines: 0, reasoning: 'think ', reasoningSettled: false, pendingToolNames: ['bash'] })
     s = applyEvent(s, assistant('hello'), noPresenters)
@@ -82,13 +91,13 @@ describe('transcript fold', () => {
   })
 
   it('settles finished lines into scrollback while the rest of the answer streams', () => {
-    const delta = (text: string): SessionEvent => ev('assistant/chunk', { turn: 1, step: 1, chunk: { type: 'text-delta', index: 0, text } })
+    const delta = (text: string): AssistantStreamFrame => frame({ type: 'text-delta', index: 0, text })
     let s = applyEvent(initialState, ev('turn/start', { turn: 1 }), noPresenters)
-    s = applyEvent(s, ev('assistant/chunk', { turn: 1, step: 1, chunk: { type: 'reasoning-delta', index: 0, text: 'why' } }), noPresenters)
-    s = applyEvent(s, delta('first line\nsecond li'), noPresenters)
+    s = applyStreamFrame(s, frame({ type: 'reasoning-delta', index: 0, text: 'why' }))
+    s = applyStreamFrame(s, delta('first line\nsecond li'))
     expect(s.completed).toMatchObject([{ kind: 'assistant', text: 'first line', reasoning: 'why', interrupted: false }])
     expect(liveText(s.streaming)).toBe('second li')
-    s = applyEvent(s, delta('ne\nthird'), noPresenters)
+    s = applyStreamFrame(s, delta('ne\nthird'))
     expect(s.completed[1]).toMatchObject({ kind: 'assistant', text: 'second line', reasoning: '', interrupted: false, continued: true })
     expect(liveText(s.streaming)).toBe('third')
     // The settled lines are already in scrollback, so the finished message adds only its tail.
@@ -99,7 +108,7 @@ describe('transcript fold', () => {
 
   it('keeps reasoning that only the finished message carries, after text has already settled', () => {
     let s = applyEvent(initialState, ev('turn/start', { turn: 1 }), noPresenters)
-    s = applyEvent(s, ev('assistant/chunk', { turn: 1, step: 1, chunk: { type: 'text-delta', index: 0, text: 'body line\n' } }), noPresenters)
+    s = applyStreamFrame(s, frame({ type: 'text-delta', index: 0, text: 'body line\n' }))
     s = applyEvent(s, ev('assistant/message', {
       turn: 1,
       step: 1,
@@ -109,41 +118,62 @@ describe('transcript fold', () => {
   })
 
   it('holds an unterminated code fence back until it closes', () => {
-    const delta = (text: string): SessionEvent => ev('assistant/chunk', { turn: 1, step: 1, chunk: { type: 'text-delta', index: 0, text } })
+    const delta = (text: string): AssistantStreamFrame => frame({ type: 'text-delta', index: 0, text })
     let s = applyEvent(initialState, ev('turn/start', { turn: 1 }), noPresenters)
-    s = applyEvent(s, delta('intro\n```ts\nconst a = 1\n'), noPresenters)
+    s = applyStreamFrame(s, delta('intro\n```ts\nconst a = 1\n'))
     expect(s.completed.map(item => item.kind === 'assistant' ? item.text : item.kind)).toEqual(['intro'])
     expect(liveText(s.streaming)).toBe('```ts\nconst a = 1\n')
-    s = applyEvent(s, delta('```\nafter'), noPresenters)
+    s = applyStreamFrame(s, delta('```\nafter'))
     expect(s.completed[1]).toMatchObject({ text: '```ts\nconst a = 1\n```' })
     expect(liveText(s.streaming)).toBe('after')
   })
 
   it('holds a running table back the same way', () => {
-    const delta = (text: string): SessionEvent => ev('assistant/chunk', { turn: 1, step: 1, chunk: { type: 'text-delta', index: 0, text } })
+    const delta = (text: string): AssistantStreamFrame => frame({ type: 'text-delta', index: 0, text })
     let table = applyEvent(initialState, ev('turn/start', { turn: 1 }), noPresenters)
     // Every later row can widen a column, so no row of the table may settle early.
-    table = applyEvent(table, delta('intro\n| a |\n|---|\n| 1 |\n'), noPresenters)
+    table = applyStreamFrame(table, delta('intro\n| a |\n|---|\n| 1 |\n'))
     expect(table.completed.map(item => item.kind === 'assistant' ? item.text : item.kind)).toEqual(['intro'])
     expect(liveText(table.streaming)).toBe('| a |\n|---|\n| 1 |\n')
-    table = applyEvent(table, delta('after\nnext'), noPresenters)
+    table = applyStreamFrame(table, delta('after\nnext'))
     expect(table.completed[1]).toMatchObject({ text: '| a |\n|---|\n| 1 |\nafter' })
   })
 
-  it('rejoins the parts of a replayed answer so a resumed log renders one row per turn', () => {
-    const events = [
-      ev('turn/start', { turn: 1 }),
-      ev('assistant/chunk', { turn: 1, step: 1, chunk: { type: 'text-delta', index: 0, text: 'one\ntwo\nthree' } }),
-      assistant('one\ntwo\nthree'),
-    ]
+  it('renders a resumed answer as one row, because the log carries no deltas to split it', () => {
+    const events = [ev('turn/start', { turn: 1 }), assistant('one\ntwo\nthree')]
     const s = foldEvents(events, noPresenters)
     expect(s.completed).toMatchObject([{ kind: 'assistant', text: 'one\ntwo\nthree' }])
     expect(s.completed[0]).not.toHaveProperty('continued')
+    expect(s.completed[0]).not.toHaveProperty('part')
+  })
+
+  it('leaves the transcript alone for a frame or settlement with no live buffer to close', () => {
+    const s = applyEvent(initialState, ev('turn/start', { turn: 1 }), noPresenters)
+    // start/end bracket the attempt its durable settlement already accounts for.
+    expect(applyStreamFrame(s, { type: 'start', attemptId: 'a', revision: 1, turn: 1, step: 1 } as AssistantStreamFrame)).toBe(s)
+    expect(applyStreamFrame(s, {
+      type: 'end', attemptId: 'a', revision: 1, index: 0, outcome: { kind: 'abandoned' },
+    } as AssistantStreamFrame)).toBe(s)
+    expect(applyEvent(s, ev('assistant/attempt', { turn: 1, step: 1, stream: [] }), noPresenters)).toBe(s)
+  })
+
+  it('gives every row the live region settles a key of its own', () => {
+    const delta = (text: string): AssistantStreamFrame => frame({ type: 'text-delta', index: 0, text })
+    let s = applyEvent(initialState, ev('turn/start', { turn: 1 }), noPresenters)
+    s = applyStreamFrame(s, delta('one\ntwo\nthree\n'))
+    // A failed attempt settles no message, so the retry's parts share the seq
+    // of the rows above them; the part counter is what keeps the keys apart.
+    s = applyEvent(s, ev('assistant/attempt', { turn: 1, step: 1, stream: [] }), noPresenters)
+    expect(s.streaming).toBeUndefined()
+    s = applyStreamFrame(s, delta('four\nfive\n'))
+    const keys = s.completed.map(item => `${item.seq}:${item.kind === 'assistant' ? item.part ?? 0 : 0}`)
+    expect(new Set(keys).size).toBe(keys.length)
+    expect(s.settledParts).toBe(keys.length)
   })
 
   it('does not duplicate a tool name announced twice while streaming', () => {
-    let s = applyEvent(initialState, ev('assistant/chunk', { turn: 1, step: 1, chunk: { type: 'tool-call-delta', index: 2, id: 'c1', name: 'bash', argumentsDelta: '' } }), noPresenters)
-    const again = applyEvent(s, ev('assistant/chunk', { turn: 1, step: 1, chunk: { type: 'tool-call-delta', index: 3, id: 'c2', name: 'bash', argumentsDelta: '' } }), noPresenters)
+    let s = applyStreamFrame(initialState, frame({ type: 'tool-call-delta', index: 2, id: 'c1', name: 'bash', argumentsDelta: '' }))
+    const again = applyStreamFrame(s, frame({ type: 'tool-call-delta', index: 3, id: 'c2', name: 'bash', argumentsDelta: '' }))
     expect(again).toBe(s)
     s = applyEvent(s, ev('tool/call', { turn: 1, step: 1, callId: 'c1', name: 'bash', arguments: '{}' }), noPresenters)
     expect(s.streaming?.pendingToolNames).toEqual([])

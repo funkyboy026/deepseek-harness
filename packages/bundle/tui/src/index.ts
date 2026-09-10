@@ -145,6 +145,12 @@ function attach(ctx: Context, tools: Context['tools'], store: TuiStore, handle: 
     if (event.type === 'turn/start') store.setStatus('running')
     if (event.type === 'turn/end') store.setStatus('idle')
   }), 'tui: session feed'))
+  // The durable log carries a settled answer, not the tokens that built it, so
+  // the live region reads the attempt's process-local frames instead.
+  disposers.push(ctx.effect(() => ctx.on('agent/assistant-stream', ({ agent: subject, frame }) => {
+    if (subject !== agent) return
+    store.applyStreamFrame(frame)
+  }), 'tui: assistant stream'))
   disposers.push(mountInteraction(ctx, agent, store))
   const commands = ctx.get('commands')
   if (commands !== undefined) {

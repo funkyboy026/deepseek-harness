@@ -9,7 +9,7 @@ import { App } from '../src/ui/App.tsx'
 import { INITIAL_ANCHOR, anchorFrame } from '../src/ui/frame-anchor.ts'
 import type { AnchorState } from '../src/ui/frame-anchor.ts'
 import { synchronizedStdout } from '../src/ui/synchronized-output.ts'
-import { ev } from './fixtures/events.ts'
+import { ev, frame } from './fixtures/events.ts'
 import { Screen } from './fixtures/screen.ts'
 import { fakeStdin } from './fixtures/streams.ts'
 
@@ -135,7 +135,7 @@ describe('the prompt on a full screen', () => {
     bench.store.applyEvent(ev('turn/start', 2, { turn: 1 }), noPresenters)
     bench.store.setStatus('running')
     await settle()
-    bench.store.applyEvent(ev('assistant/chunk', 3, { turn: 1, step: 1, chunk: { type: 'text-delta', index: 0, text } }), noPresenters)
+    bench.store.applyStreamFrame(frame({ type: 'text-delta', index: 0, text }, 3))
     await settle()
   }
 
@@ -180,7 +180,7 @@ describe('the prompt on a full screen', () => {
     // The padding sits above the live region, between the settled rows and the line still being written.
     expect(rowOf(bench.screen, '  eight') - rowOf(bench.screen, '  seven')).toBeGreaterThan(2)
 
-    bench.store.applyEvent(ev('assistant/chunk', 5, { turn: 1, step: 1, chunk: { type: 'text-delta', index: 0, text: '\n\nnine\n\nten\n\neleven' } }), noPresenters)
+    bench.store.applyStreamFrame(frame({ type: 'text-delta', index: 0, text: '\n\nnine\n\nten\n\neleven' }, 5))
     await settle()
     // The answer grows into the padded rows: one status line, nothing left over.
     expect(rowOf(bench.screen, 'Working…')).toBe(rows - 2)

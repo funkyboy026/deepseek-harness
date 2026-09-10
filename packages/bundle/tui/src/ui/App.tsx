@@ -58,6 +58,17 @@ type ScrollbackRow = { kind: 'banner'; seq: number } | TranscriptItem
 const BANNER_ROW: ScrollbackRow = { kind: 'banner', seq: -1 }
 
 /**
+ * A row's React key. The parts one streamed answer settled into scrollback
+ * share the seq of the row before them, so the key carries `part` too.
+ * @param row - the scrollback row.
+ * @returns a key unique among the rows rendered beside it.
+ */
+function rowKey(row: ScrollbackRow): string {
+  const part = row.kind === 'assistant' ? row.part : undefined
+  return `${row.seq}:${part ?? 0}`
+}
+
+/**
  * @param props - the store and the runner's callbacks.
  * @returns the whole terminal UI.
  */
@@ -92,7 +103,7 @@ export function App(props: AppProps): ReactElement {
       const lines = renderToLines(
         <Box flexDirection="column">
           {settled.map(row => (
-            <Box key={row.seq} flexDirection="column" marginTop={row.kind === 'assistant' && row.continued === true ? 0 : 1}>
+            <Box key={rowKey(row)} flexDirection="column" marginTop={row.kind === 'assistant' && row.continued === true ? 0 : 1}>
               <Item item={row} expanded previewLines={Number.MAX_SAFE_INTEGER} />
             </Box>
           ))}
@@ -168,7 +179,7 @@ export function App(props: AppProps): ReactElement {
         {row => (
           // A continued part joins the answer already above it, so only the
           // part that opens a row gets the blank line that separates rows.
-          <Box key={row.seq} flexDirection="column" marginTop={row.kind === 'assistant' && row.continued === true ? 0 : 1}>
+          <Box key={rowKey(row)} flexDirection="column" marginTop={row.kind === 'assistant' && row.continued === true ? 0 : 1}>
             {row.kind === 'banner'
               ? <Banner model={model} cwd={cwd} sessionId={sessionId} />
               : <Item item={row} expanded={expanded} previewLines={reasoningPreviewLines} />}

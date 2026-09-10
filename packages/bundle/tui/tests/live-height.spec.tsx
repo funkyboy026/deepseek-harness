@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest'
 import { initialState } from '../src/model/transcript.ts'
 import { TuiStore } from '../src/runner/store.ts'
 import { App } from '../src/ui/App.tsx'
-import { ev } from './fixtures/events.ts'
+import { ev, frame } from './fixtures/events.ts'
 import { fakeStdin, fakeStdout } from './fixtures/streams.ts'
 
 /** Ink repaints the whole screen with this escape once the live region reaches `rows`. */
@@ -48,7 +48,7 @@ describe('live region height', () => {
       { stdout, stdin, patchConsole: false, exitOnCtrlC: false },
     )
     for (let index = 0; index < 80; index += 1) {
-      store.applyEvent(ev('assistant/chunk', 100 + index, { turn: 1, step: 1, chunk: { type: 'text-delta', index: 0, text: line(index) } }), noPresenters)
+      store.applyStreamFrame(frame({ type: 'text-delta', index: 0, text: line(index) }, 100 + index))
     }
     await tick()
     instance.unmount()
@@ -76,7 +76,7 @@ describe('live region height', () => {
 
   it('hands reasoning to scrollback with the first settled part instead of repainting it', async () => {
     const writes = await stream(40, (store) => {
-      store.applyEvent(ev('assistant/chunk', 2, { turn: 1, step: 1, chunk: { type: 'reasoning-delta', index: 0, text: 'weighing it' } }), noPresenters)
+      store.applyStreamFrame(frame({ type: 'reasoning-delta', index: 0, text: 'weighing it' }, 2))
     // The last delta has no newline, so the live region still holds it while the
     // reasoning that opened the answer is already in scrollback.
     }, index => index === 79 ? 'still writing' : `line ${String(index)}\n`)
@@ -102,15 +102,15 @@ describe('live region height', () => {
 
   it('keeps reasoning whose preview lines wrap from repainting the screen', async () => {
     const writes = await stream(20, (store) => {
-      store.applyEvent(ev('assistant/chunk', 2, { turn: 1, step: 1, chunk: { type: 'reasoning-delta', index: 0, text: `${'weighing the options '.repeat(12)}\n`.repeat(3) } }), noPresenters)
+      store.applyStreamFrame(frame({ type: 'reasoning-delta', index: 0, text: `${'weighing the options '.repeat(12)}\n`.repeat(3) }, 2))
     })
     expect(writes.some(frame => frame.includes(CLEAR_TERMINAL))).toBe(false)
   })
 
   it('holds the region under the screen while reasoning, todos, and a pending card share it', async () => {
     const writes = await stream(24, (store) => {
-      store.applyEvent(ev('assistant/chunk', 2, { turn: 1, step: 1, chunk: { type: 'reasoning-delta', index: 0, text: 'why\nnot\nsure\nyet\n' } }), noPresenters)
-      store.applyEvent(ev('assistant/chunk', 3, { turn: 1, step: 1, chunk: { type: 'tool-call-delta', index: 1, id: 'c0', name: 'bash', argumentsDelta: '' } }), noPresenters)
+      store.applyStreamFrame(frame({ type: 'reasoning-delta', index: 0, text: 'why\nnot\nsure\nyet\n' }, 2))
+      store.applyStreamFrame(frame({ type: 'tool-call-delta', index: 1, id: 'c0', name: 'bash', argumentsDelta: '' }, 3))
       store.applyEvent(ev('tool/call', 4, { turn: 1, step: 1, callId: 'c1', name: 'read', arguments: '{}' }), noPresenters)
       store.applyEvent(ev('todo/write', 5, { todos: [{ content: 'one', status: 'pending' }, { content: 'two', status: 'in_progress' }] }), noPresenters)
     })

@@ -1,5 +1,6 @@
 /** The UI store notifies only on real change and keeps dialogs FIFO. */
 
+import type { AssistantStreamFrame } from '@deepseek-ai/dsh-agent'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import { describe, expect, it, vi } from 'vitest'
 import { initialState } from '../src/model/transcript.ts'
@@ -17,6 +18,19 @@ describe('TuiStore', () => {
     store.applyEvent({ type: 'turn/start', seq: 2, time: 2, data: { turn: 1 } } as SessionEvent, noPresenters)
     expect(listener).toHaveBeenCalledTimes(1)
     expect(store.getSnapshot().transcript.activeTurn).toBe(1)
+  })
+
+  it('does not notify when the fold ignores a live frame', () => {
+    const store = new TuiStore(initialState)
+    const listener = vi.fn()
+    store.subscribe(listener)
+    const frame = (chunk: unknown): AssistantStreamFrame =>
+      ({ type: 'chunk', attemptId: 'attempt', revision: 1, index: 0, time: 2_000, chunk } as unknown as AssistantStreamFrame)
+    store.applyStreamFrame(frame({ type: 'usage', usage: { inputTokens: 1, outputTokens: 1 } }))
+    expect(listener).not.toHaveBeenCalled()
+    store.applyStreamFrame(frame({ type: 'text-delta', index: 0, text: 'hi' }))
+    expect(listener).toHaveBeenCalledTimes(1)
+    expect(store.getSnapshot().transcript.streaming?.text).toBe('hi')
   })
 
   it('queues dialogs in order and removes by id', () => {

@@ -156,6 +156,21 @@ describe('tui-runner', () => {
     expect(() => { apply(ctx, { spinnerIntervalMs: 80, reasoningPreviewLines: 3, streamMaxRows: 0, permissionMode: 'ask' }) }).toThrow(/ctx.appExit/)
   })
 
+  it("paints the attached agent's live stream and ignores another agent's", async () => {
+    const b = await bench()
+    apply(b.ctx, b.config())
+    const props = await b.rendered()
+    const agent = b.ctx.agents.get(props.sessionId as never)
+    if (agent === undefined) throw new Error('agent missing')
+    const frame = (text: string): unknown =>
+      ({ type: 'chunk', attemptId: 'attempt', revision: 1, index: 0, time: 2_000, chunk: { type: 'text-delta', index: 0, text } })
+    b.ctx.emit('agent/assistant-stream', { agent: {} as never, frame: frame('elsewhere') as never })
+    expect(props.store.getSnapshot().transcript.streaming).toBeUndefined()
+    b.ctx.emit('agent/assistant-stream', { agent, frame: frame('live ') as never })
+    b.ctx.emit('agent/assistant-stream', { agent, frame: frame('answer') as never })
+    expect(props.store.getSnapshot().transcript.streaming?.text).toBe('live answer')
+  })
+
   it('creates an agent, mirrors its session feed, submits the initial prompt, and lists commands', async () => {
     const b = await bench()
     apply(b.ctx, b.config({ prompt: 'hello there' }))

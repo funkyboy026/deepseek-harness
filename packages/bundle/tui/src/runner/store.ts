@@ -5,11 +5,12 @@
  * @module @deepseek-ai/dsh-tui/src/runner/store
  */
 
+import type { AssistantStreamFrame } from '@deepseek-ai/dsh-agent'
 import type { CommandDescriptor } from '@deepseek-ai/dsh-commands'
 import type { SessionEvent, SessionId } from '@deepseek-ai/dsh-session'
 import type { AskUserQuestionAnswer, AskUserQuestionItem } from '@deepseek-ai/dsh-user-questions'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
-import { applyEvent } from '../model/transcript.ts'
+import { applyEvent, applyStreamFrame } from '../model/transcript.ts'
 import type { Presenters, TranscriptState } from '../model/transcript.ts'
 
 /** A permission prompt waiting for the human. */
@@ -150,6 +151,17 @@ export class TuiStore {
    */
   applyEvent(event: SessionEvent, presenters: Presenters): void {
     const transcript = applyEvent(this.state.transcript, event, presenters)
+    if (transcript === this.state.transcript) return
+    this.set({ ...this.state, transcript })
+  }
+
+  /**
+   * Fold one live assistant-stream frame; frames that change nothing on screen
+   * notify nobody.
+   * @param frame - one ordered start, chunk, or end publication.
+   */
+  applyStreamFrame(frame: AssistantStreamFrame): void {
+    const transcript = applyStreamFrame(this.state.transcript, frame)
     if (transcript === this.state.transcript) return
     this.set({ ...this.state, transcript })
   }

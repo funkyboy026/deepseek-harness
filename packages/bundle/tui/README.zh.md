@@ -9,7 +9,7 @@ kind: "package-bundle"
 
 ## 概述
 
-`dsh-tui` 与一个 dsh agent 打开交互式终端对话——没有 GUI、没有服务器、没有浏览器。输入 `dsh --profile tui` 就得到 Claude Code 风格的 REPL：流式助手文本、取自各工具自身展示的 `⏺`/`⎿` 工具卡片、带耗时的 spinner、权限提示、`ask_user_question` 对话框、斜杠命令，以及用 `--resume` 或 `/resume` 继续持久化会话。滚动历史以一段运行横幅开头，每一行之间空一行，输入框有自己的边框。对话填满屏幕之后输入框始终停在底行：帧变矮时在其上方补空行，而不是画到更高的位置，区域再次增高时立刻回收这些空行。已完成的行滚入终端历史；只有当前轮次、对话框、输入框和状态行会重绘。主要边界：每进程一个 agent、仅文本输入、stdout 必须是终端。
+`dsh-tui` 是把一个基于 base 的 profile 变成与单个 agent 的交互式终端对话的 patch 层——没有 GUI、没有服务器、没有浏览器。叠加它的 profile 会获得一个 REPL：流式助手文本、取自各工具自身展示的 `⏺`/`⎿` 工具卡片、权限与 `ask_user_question` 对话框、斜杠命令，以及用 `--resume` 或 `/resume` 打开一个已持久化的会话。随发行版交付的 `tui` profile 已经带上了它，其他基于 base 的 profile 通过 `dsh plugin` 增删它。主要边界：每进程一个 agent、仅文本输入，以及 stdout 上的一个终端。
 
 ## 目录
 
@@ -91,7 +91,7 @@ Loader 就绪后，`tui-runner` 解析模型路由（flag 或 `agentDefaultModel
 
 ### transcript 折叠
 
-[`src/model/transcript.ts`](src/model/transcript.ts) 是对 `SessionEventMap` 的纯 reducer。`assistant/chunk` 增量累积到流式缓冲区，由 `assistant/message` 定稿；`tool/call` 打开一张待完成卡片，其 `presentCall` 视图来自 `ctx.tools.get(name, agent)`，配对的 `tool/result` 经 `presentResult` 完成它；`turn/end` 渲染错误或中断行；来自非用户来源的 `user/message` 变为一条暗色上下文标记；`command/run`/`command/done` 回显斜杠命令；`todo/write` 替换 todo 列表。折叠不读取的事件返回同一个 state 引用，store 的订阅者因此跳过它们。
+[`src/model/transcript.ts`](src/model/transcript.ts) 折叠两路输入。`applyEvent` 是对 `SessionEventMap` 的纯 reducer；`applyStreamFrame` 折叠进程内的 `agent/assistant-stream` frame，它承载正在到达中的回答——持久日志记录的是已定稿的回答，而不是构成它的 token。frame 增量累积到流式缓冲区，由 `assistant/message` 定稿、由 `assistant/attempt` 丢弃，因此重试的 attempt 会流入一个全新的缓冲区；`tool/call` 打开一张待完成卡片，其 `presentCall` 视图来自 `ctx.tools.get(name, agent)`，配对的 `tool/result` 经 `presentResult` 完成它；`turn/end` 渲染错误或中断行；来自非用户来源的 `user/message` 变为一条暗色上下文标记；`command/run`/`command/done` 回显斜杠命令；`todo/write` 替换 todo 列表。折叠不读取的输入返回同一个 state 引用，store 的订阅者因此跳过它们。回答流式到达期间，不会再变化的行会离开 live region 进入 scrollback；这些行没有产生它们的事件，因此取上一行的 seq，再加上 transcript 单调计数器给出的 `part`。恢复的日志不会重放 frame，所以每个回答会折叠回完整的一行。
 
 ### 交互
 

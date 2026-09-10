@@ -30,7 +30,7 @@ runner 在进程内驱动 Agent。它是本部署中该 agent 在两条人机交
 
 ## Related
 
-早先的终端包（原 `ui` 组下的 `@deepseek-ai/dsh-tui`）已由 [TUI 包移除决定](../simplification/2026-08-04-remove-tui-package.zh.md)删除，该决定为任何后继者设定了门槛：一个具名产品、明确的包边界、具体的交互提供者，以及组装后的生命周期验收。本 bundle 正是这个后继者：`dsh --profile tui` 是产品，`packages/bundle/tui` 是边界，两个 waterfall 应答者是交互提供者，pty 冒烟测试是组装验收。
+早先的终端包（原 `ui` 组下的 `@deepseek-ai/dsh-tui`）已由 [TUI 包移除决定](../../archived/simplification/2026-08-04-remove-tui-package.md)删除，该决定为任何后继者设定了门槛：一个具名产品、明确的包边界、具体的交互提供者，以及组装后的生命周期验收。本 bundle 正是这个后继者：`dsh --profile tui` 是产品，`packages/bundle/tui` 是边界，两个 waterfall 应答者是交互提供者，pty 冒烟测试是组装验收。
 
 ## Alternatives considered
 
