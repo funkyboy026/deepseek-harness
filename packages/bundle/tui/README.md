@@ -41,6 +41,12 @@ dsh --profile tui --resume session-abc --model deepseek/deepseek-chat
 
 `/resume` offers the workspace's other top-level sessions, newest first, each with its title or, when it never got one, its id; Enter continues the highlighted one and Esc keeps the current session. `/resume <session-id>` skips the picker. Both refuse while a turn runs. The terminal then erases its screen and scrollback, prints a new run banner, and folds the chosen log in as `--resume` would, under the same model route; the session left behind is flushed and released, so another process can open it. The command and its outcome are logged on the session being left. A session that persistence cannot open, or that is already open elsewhere, leaves the conversation where it was and shows the failure under the command.
 
+### Changing the model
+
+`/model` offers every registered route, the one in use marked and under the cursor; picking a model then offers that model's reasoning efforts when it has more than one. `/model <model>` or `/model <provider>/<model>` skips the picker, and a bare model id resolves within the provider in use; a trailing `/model <model> <effort>` sets both at once. An unknown provider, model, or effort is refused with what the catalog does offer, and nothing changes. Esc at either step keeps the model in use.
+
+A selection takes effect on the next request and is also saved as the deployment default, so a later run opens with it. That default is the `agent-default-model` settings section, which is global rather than per-profile: a switch here is also what `dsh web` and `dsh --profile headless` open with. No `model/selection` event is logged — that one belongs to the Web BFF this bundle does not carry — but the loop's own `request/context` records the route on the next request, and the model-change notice `installModelSelection` shows the model is logged as a `user/message`, so the switch stays reconstructable.
+
 ### Keys
 
 | Key | Effect |

@@ -13,14 +13,13 @@ import { ev, frame } from './fixtures/events.ts'
 const tick = (): Promise<void> => new Promise(resolve => setTimeout(resolve, 5))
 const noPresenters = { call: () => undefined, result: () => undefined }
 
-async function mount(store = new TuiStore(initialState)) {
+async function mount(store = new TuiStore(initialState, 'ask', 'p/m')) {
   const onSubmit = vi.fn()
   const onCancel = vi.fn()
   const onExit = vi.fn()
   const view = render(
     <App
       store={store}
-      model="p/m"
       cwd="/w"
       sessionId="session-1"
       spinnerIntervalMs={1000}
@@ -38,7 +37,7 @@ async function mount(store = new TuiStore(initialState)) {
 
 describe('<App/>', () => {
   it('renders scrollback, the live region, the prompt, and the status line', async () => {
-    const store = new TuiStore(initialState)
+    const store = new TuiStore(initialState, 'ask', 'p/m')
     store.applyEvent(ev('user/message', 1, { id: 'm', role: 'user', content: [{ type: 'text', text: 'hi' }], source: { kind: 'user' } }), noPresenters)
     store.applyEvent(ev('turn/start', 2, { turn: 1 }), noPresenters)
     store.setStatus('running')
@@ -88,6 +87,19 @@ describe('<App/>', () => {
     stdin.write('\r')
     await tick()
     expect(answer).toHaveBeenCalledWith({ answers: [{ id: 'q', selected: ['A'] }] })
+  })
+
+  it('shows the model picker and hands the choice to its store entry', async () => {
+    const store = new TuiStore(initialState, 'ask', 'p/m')
+    const { stdin, lastFrame } = await mount(store)
+    const pick = vi.fn()
+    store.pushDialog({ kind: 'model', picker: { id: 4, title: 'Select a model', choices: [{ value: 'p/other', label: 'Other' }], resolve: pick } })
+    await tick()
+    expect(lastFrame()).toContain('Select a model')
+    expect(lastFrame()).toContain('Other')
+    stdin.write('\r')
+    await tick()
+    expect(pick).toHaveBeenCalledWith('p/other')
   })
 
   it('shows the resume picker and hands the choice to its store entry', async () => {

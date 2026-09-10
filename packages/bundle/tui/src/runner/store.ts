@@ -47,11 +47,34 @@ export interface PendingResume {
   resolve: (id: SessionId | undefined) => void
 }
 
+/** One row the `/model` picker offers. */
+export interface ModelChoice {
+  /** What the command applies when this row is chosen: a model id or an effort id. */
+  value: string
+  /** The row's name. */
+  label: string
+  /** An optional second column: the model id, or the effort's distinction. */
+  detail?: string
+  /** Whether this row is the one in use now; the cursor opens on it. */
+  current?: boolean
+}
+
+/** The `/model` picker waiting for the human. */
+export interface PendingModel {
+  id: number
+  /** What this step is choosing, shown as the picker's heading. */
+  title: string
+  choices: readonly ModelChoice[]
+  /** Settles with the chosen value, or `undefined` when the human cancels. */
+  resolve: (value: string | undefined) => void
+}
+
 /** One modal, shown FIFO. */
 export type Dialog =
   | { kind: 'approval'; approval: PendingApproval }
   | { kind: 'question'; question: PendingQuestion }
   | { kind: 'resume'; picker: PendingResume }
+  | { kind: 'model'; picker: PendingModel }
 
 /** How the terminal answers permission asks: prompt the human, or allow every ask without a dialog. */
 export type PermissionMode = 'ask' | 'bypass'
@@ -77,6 +100,8 @@ export type Screen =
 /** Everything the Ink tree renders. */
 export interface UiState {
   transcript: TranscriptState
+  /** The route the status line and banner show, as `provider/model`. */
+  model: string
   screen: Screen
   permissionMode: PermissionMode
   dialogs: readonly Dialog[]
@@ -103,6 +128,7 @@ function dialogId(dialog: Dialog): number {
     case 'approval': return dialog.approval.id
     case 'question': return dialog.question.id
     case 'resume': return dialog.picker.id
+    case 'model': return dialog.picker.id
     /* v8 ignore next -- closed-union exhaustiveness guard */
     default: return assertNever(dialog, 'dialog')
   }
@@ -116,9 +142,20 @@ export class TuiStore {
   /**
    * @param initial - the transcript folded before the first render (empty or the resumed log).
    * @param permissionMode - the deployment's starting permission mode.
+   * @param model - the route the run opens with, as `provider/model`.
    */
-  constructor(initial: TranscriptState, permissionMode: PermissionMode = 'ask') {
-    this.state = { transcript: initial, screen: { kind: 'main' }, permissionMode, dialogs: [], status: 'idle', notice: undefined, expanded: false, commands: [] }
+  constructor(initial: TranscriptState, permissionMode: PermissionMode = 'ask', model = '') {
+    this.state = { transcript: initial, model, screen: { kind: 'main' }, permissionMode, dialogs: [], status: 'idle', notice: undefined, expanded: false, commands: [] }
+  }
+
+  /**
+   * Show another route: `/model` calls this once a selection is applied, so
+   * the status line and banner stop naming the model that was left.
+   * @param model - the route now in use, as `provider/model`.
+   */
+  setModel(model: string): void {
+    if (model === this.state.model) return
+    this.set({ ...this.state, model })
   }
 
   /**

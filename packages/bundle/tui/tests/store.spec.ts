@@ -33,6 +33,17 @@ describe('TuiStore', () => {
     expect(store.getSnapshot().transcript.streaming?.text).toBe('hi')
   })
 
+  it('does not notify when the route is set to the one already shown', () => {
+    const store = new TuiStore(initialState, 'ask', 'p/m')
+    const listener = vi.fn()
+    store.subscribe(listener)
+    store.setModel('p/m')
+    expect(listener).not.toHaveBeenCalled()
+    store.setModel('p/other')
+    expect(listener).toHaveBeenCalledTimes(1)
+    expect(store.getSnapshot().model).toBe('p/other')
+  })
+
   it('queues dialogs in order and removes by id', () => {
     const store = new TuiStore(initialState)
     const listener = vi.fn()

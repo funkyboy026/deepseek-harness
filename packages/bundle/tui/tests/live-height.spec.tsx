@@ -26,7 +26,7 @@ const noPresenters = { call: () => undefined, result: () => undefined }
 
 describe('live region height', () => {
   async function stream(rows: number, load: (store: TuiStore) => void, line: (index: number) => string = index => `line ${String(index)}\n`, streamMaxRows = 0): Promise<string[]> {
-    const store = new TuiStore(initialState)
+    const store = new TuiStore(initialState, 'ask', 'p/m')
     store.applyEvent(ev('turn/start', 1, { turn: 1 }), noPresenters)
     load(store)
     const { stream: stdout, writes } = fakeStdout(rows)
@@ -34,7 +34,6 @@ describe('live region height', () => {
     const instance = render(
       <App
         store={store}
-        model="p/m"
         cwd="/w"
         sessionId="session-1"
         spinnerIntervalMs={1000}

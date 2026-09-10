@@ -35,7 +35,13 @@ async function bench(options: BenchOptions = {}) {
   await ctx.plugin(SessionStore)
   await ctx.plugin(AgentRegistry)
   await ctx.plugin(AgentDefaultModelConfig, { provider: 'test-provider', model: 'test-model' })
-  if (options.llm !== false) ctx.provide('llm', { listProviders: () => [{ id: 'test-provider', name: 'Test' }] } as never)
+  if (options.llm !== false) {
+    ctx.provide('llm', {
+      listProviders: () => [{ id: 'test-provider', name: 'Test' }],
+      listModels: () => Promise.resolve([{ provider: 'test-provider', id: 'test-model', name: 'Test' }, { provider: 'test-provider', id: 'other-model', name: 'Other' }]),
+      resolveModelInfo: (provider: string, model: string) => Promise.resolve({ provider, id: model, name: model }),
+    } as never)
+  }
   ctx.provide('tools', { get: () => undefined } as never)
   const listed = vi.fn(() => [{ name: 'help', description: 'show help' }])
   const registered = new Map<string, CommandDefinition>()
@@ -136,7 +142,8 @@ async function bench(options: BenchOptions = {}) {
   }
   const settled = async (): Promise<void> => { for (let i = 0; i < 20 && exits.length === 0; i += 1) await tick() }
   return {
-    ctx, config, rendered, settled, followup, cancel, dispose, resumed, listed, executed, unmount, renders, writes, flushes, exits,
+    ctx, config, rendered, settled, followup, cancel, dispose, resumed, listed, executed, unmount, renders, writes, flushes,
+    exits, registered,
     stderr: () => err,
   }
 }
@@ -154,6 +161,20 @@ describe('tui-runner', () => {
   it('throws when the launcher provides no exit request', async () => {
     const ctx = new Context()
     expect(() => { apply(ctx, { spinnerIntervalMs: 80, reasoningPreviewLines: 3, streamMaxRows: 0, permissionMode: 'ask' }) }).toThrow(/ctx.appExit/)
+  })
+
+  it('changes the model the run talks to through /model', async () => {
+    const b = await bench()
+    apply(b.ctx, b.config())
+    const props = await b.rendered()
+    expect(props.store.getSnapshot().model).toBe('test-provider/test-model')
+    const agent = b.ctx.agents.get(props.sessionId as never)
+    if (agent === undefined) throw new Error('agent missing')
+    const definition = b.registered.get('model')
+    if (definition === undefined) throw new Error('/model is not registered')
+    const result = await definition.handler({ commandId: 'k' as never, agent, rawInput: 'other-model', attachments: [], signal: new AbortController().signal })
+    expect(result).toEqual({ kind: 'success', text: 'model test-provider/other-model' })
+    expect(props.store.getSnapshot().model).toBe('test-provider/other-model')
   })
 
   it("paints the attached agent's live stream and ignores another agent's", async () => {
@@ -175,7 +196,7 @@ describe('tui-runner', () => {
     const b = await bench()
     apply(b.ctx, b.config({ prompt: 'hello there' }))
     const props = await b.rendered()
-    expect(props.model).toBe('test-provider/test-model')
+    expect(props.store.getSnapshot().model).toBe('test-provider/test-model')
     expect(props.sessionId).toMatch(/^session-/)
     expect(props.store.getSnapshot().commands).toEqual([{ name: 'help', description: 'show help' }])
     await tick()
@@ -215,7 +236,7 @@ describe('tui-runner', () => {
     const props = await b.rendered()
     expect(b.resumed).toHaveBeenCalledWith(expect.objectContaining({ resumeSessionId: 'session-abc', agentOptions: { provider: 'test-provider', model: 'other-model' } }))
     expect(props.sessionId).toBe('session-abc')
-    expect(props.model).toBe('test-provider/other-model')
+    expect(props.store.getSnapshot().model).toBe('test-provider/other-model')
     expect(props.cwd).toBe('/resumed')
     expect(props.store.getSnapshot().commands).toEqual([])
     expect(props.store.getSnapshot().transcript.activeTurn).toBeUndefined()
@@ -236,7 +257,7 @@ describe('tui-runner', () => {
     const second = await b.rendered(2)
     expect(second.sessionId).toBe('session-b')
     expect(second.cwd).toBe('/resumed')
-    expect(second.model).toBe('test-provider/test-model')
+    expect(second.store.getSnapshot().model).toBe('test-provider/test-model')
     expect(second.store).toBe(store)
     expect(b.unmount).toHaveBeenCalledTimes(1)
     expect(b.writes.join('')).toContain('\u001B[2J\u001B[3J\u001B[H')

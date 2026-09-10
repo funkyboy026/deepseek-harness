@@ -24,7 +24,7 @@ const settle = (): Promise<void> => new Promise(resolve => setTimeout(resolve, 1
 
 /** Mount the real App over the runner's own stdout wrapper and screen handover. */
 function mount(rows: number | null = 20): { store: TuiStore; stdin: FakeStdin; writes: string[]; exits: number; unmount: () => void } {
-  const store = new TuiStore(initialState)
+  const store = new TuiStore(initialState, 'ask', 'p/m')
   store.applyEvent(ev('user/message', 1, { id: 'm1', role: 'user', content: [{ type: 'text', text: 'question' }], source: { kind: 'user' } }), noPresenters)
   store.applyStreamFrame(frame({ type: 'text-delta', index: 0, text: 'settled one\nsettled two\n' }, 2))
   store.applyEvent(ev('assistant/message', 3, {
@@ -40,7 +40,6 @@ function mount(rows: number | null = 20): { store: TuiStore; stdin: FakeStdin; w
   const instance = render(
     <App
       store={store}
-      model="p/m"
       cwd="/w"
       sessionId="session-1"
       spinnerIntervalMs={1000}

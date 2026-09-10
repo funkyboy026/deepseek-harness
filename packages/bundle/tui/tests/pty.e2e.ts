@@ -215,6 +215,24 @@ describe.skipIf(process.platform === 'win32')('tui profile (real Loader tree in 
     })
   }, LOADER_SMOKE_TEST_TIMEOUT_MS + 120_000)
 
+  it('changes the model the status line names through the /model picker', async () => {
+    await withTuiSmoke(async (drive) => {
+      const run = await drive([
+        ['shift+tab to cycle', '/model\r'],
+        // The picker is up: move off the row in use and take the next one.
+        ['Select a model', '\x1b[B'],
+        ['Select a model', '\r'],
+        // Every DeepSeek route offers four efforts, so the second step opens.
+        ['Reasoning effort', '\r'],
+        ['deepseek-v4-flash', '\x04'],
+      ])
+      expect(run.text).toContain('Select a model')
+      expect(run.text).toContain('Reasoning effort for deepseek-v4-flash')
+      // The status line follows the live selection, not the route the run opened with.
+      expect(run.text).toContain('deepseek-official/deepseek-v4-flash')
+    })
+  }, LOADER_SMOKE_TEST_TIMEOUT_MS + 120_000)
+
   it('answers a model-issued ask_user_question through the dialog and feeds the choice back to the loop', async () => {
     await withTuiSmoke(async (drive) => {
       const run = await drive([

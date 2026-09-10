@@ -96,11 +96,10 @@ describe('the prompt on a full screen', () => {
       write: (chunk: string) => { screen.feed(chunk); return true },
     })
     const painted = synchronizedStdout(raw as unknown as NodeJS.WriteStream)
-    const store = new TuiStore(initialState)
+    const store = new TuiStore(initialState, 'ask', 'p/m')
     const instance = render(
       <App
         store={store}
-        model="p/m"
         cwd="/w"
         sessionId="session-1"
         spinnerIntervalMs={100_000}

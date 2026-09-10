@@ -41,6 +41,12 @@ dsh --profile tui --resume session-abc --model deepseek/deepseek-chat
 
 `/resume` 按最新在前列出本工作区的其他顶层会话，每行显示它的标题，从未有过标题的则显示 id；Enter 继续高亮的那个，Esc 保留当前会话。`/resume <session-id>` 跳过选择器。两者在一轮进行中都会拒绝。随后终端擦掉屏幕和滚动历史，打印新的运行横幅，并像 `--resume` 那样把选中的日志折叠进来，模型路由不变；被离开的会话会 flush 并释放，其他进程于是可以打开它。命令及其结果记录在被离开的会话上。持久化打不开的会话，或已在别处打开的会话，会让对话停在原地，并在命令下方显示失败原因。
 
+### 更换模型
+
+`/model` 列出所有已注册的路由，当前使用的那条被标记并停在光标下；选定模型后，若该模型有多于一个推理档位，再让你选一次档位。`/model <model>` 或 `/model <provider>/<model>` 跳过选择器，裸模型 id 在当前 provider 内解析；`/model <model> <effort>` 可一次设定两者。未知的 provider、模型或档位会被拒绝并列出目录中实际可用的项，且不做任何改动。任一步按 Esc 都保持当前模型不变。
+
+选定项在下一次请求生效，同时会保存为部署默认值，因此之后的运行会以它开启。该默认值是 `agent-default-model` 设置段，它是全局的而非 per-profile：在这里切换，`dsh web` 和 `dsh --profile headless` 也会以它开启。不会记录 `model/selection` 事件——那个属于本 bundle 不携带的 Web BFF——但 loop 自己的 `request/context` 会在下一次请求时记录路由，`installModelSelection` 展示给模型的模型变更提示也以 `user/message` 落盘，因此这次切换仍可从日志重建。
+
 ### 按键
 
 | 按键 | 效果 |

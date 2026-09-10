@@ -4,9 +4,10 @@ import type { SessionId } from '@deepseek-ai/dsh-session'
 import { render } from 'ink-testing-library'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { TranscriptItem } from '../src/model/transcript.ts'
-import type { SessionChoice } from '../src/runner/store.ts'
+import type { ModelChoice, SessionChoice } from '../src/runner/store.ts'
 import { ApprovalDialog } from '../src/ui/ApprovalDialog.tsx'
 import { QuestionDialog } from '../src/ui/QuestionDialog.tsx'
+import { ModelDialog } from '../src/ui/ModelDialog.tsx'
 import { ResumeDialog } from '../src/ui/ResumeDialog.tsx'
 
 /** Yield past React's passive-effect flush so `useInput` is subscribed and renders land. */
@@ -276,5 +277,68 @@ describe('<ResumeDialog/>', () => {
     expect(lastFrame()).toMatch(/❯ .*Session 11/)
     expect(lastFrame()).toContain('session-02')
     expect(lastFrame()).not.toContain('session-01')
+  })
+})
+
+describe('<ModelDialog/>', () => {
+  const choices: ModelChoice[] = [
+    { value: 'deepseek-official/deepseek-flash', label: 'DeepSeek-V41-Flash', detail: 'deepseek-flash' },
+    { value: 'deepseek-official/deepseek-v4-pro', label: 'DeepSeek-V4-Pro', detail: 'stronger reasoning', current: true },
+    { value: 'other/plain', label: 'Plain' },
+  ]
+
+  async function mount(list: readonly ModelChoice[], title = 'Select a model') {
+    const onPick = vi.fn()
+    const view = render(<ModelDialog picker={{ id: 1, title, choices: list, resolve: () => {} }} onPick={onPick} />)
+    await tick()
+    return { ...view, onPick }
+  }
+
+  it('opens the cursor on the row in use and marks it', async () => {
+    const frame = (await mount(choices)).lastFrame() ?? ''
+    expect(frame).toContain('Select a model')
+    expect(frame).toMatch(/❯ • DeepSeek-V4-Pro +stronger reasoning/)
+    expect(frame).toContain('DeepSeek-V41-Flash')
+    expect(frame).toContain('↑↓ move · enter select · esc cancel')
+  })
+
+  it('opens on the first row when none is in use, and renders a row without a detail column', async () => {
+    const frame = (await mount(choices.map(({ current: _current, ...rest }) => rest)).then(v => v)).lastFrame() ?? ''
+    expect(frame).toMatch(/❯ {3}DeepSeek-V41-Flash/)
+    expect(frame).toContain('Plain')
+  })
+
+  it('selects the highlighted row on enter after moving the cursor', async () => {
+    const { stdin, onPick } = await mount(choices)
+    stdin.write('\x1b[A')
+    await tick()
+    stdin.write('k')
+    await tick()
+    stdin.write('j')
+    await tick()
+    stdin.write('\x1b[B')
+    await tick()
+    stdin.write('\r')
+    await tick()
+    expect(onPick).toHaveBeenCalledWith('other/plain')
+  })
+
+  it('cancels on escape and ignores every other key', async () => {
+    const { stdin, onPick } = await mount(choices)
+    stdin.write('x')
+    await tick()
+    expect(onPick).not.toHaveBeenCalled()
+    stdin.write('\x1b')
+    await tick()
+    expect(onPick).toHaveBeenCalledWith(undefined)
+  })
+
+  it('closes on enter when the catalog is empty', async () => {
+    const { stdin, onPick, lastFrame } = await mount([], 'Reasoning effort for m')
+    expect(lastFrame()).toContain('no models are registered')
+    expect(lastFrame()).toContain('enter or esc to close')
+    stdin.write('\r')
+    await tick()
+    expect(onPick).toHaveBeenCalledWith(undefined)
   })
 })

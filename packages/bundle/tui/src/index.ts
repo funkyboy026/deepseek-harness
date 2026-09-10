@@ -30,6 +30,7 @@ import { bindPresenters } from './model/tool-view.ts'
 import { foldEvents, initialState } from './model/transcript.ts'
 import { submitLine } from './runner/input.ts'
 import { mountInteraction } from './runner/interaction.ts'
+import { mountModelCommand, routeLabel } from './runner/model.ts'
 import { mountResumeCommand } from './runner/resume.ts'
 import { TuiStore } from './runner/store.ts'
 import type { PermissionMode } from './runner/store.ts'
@@ -182,8 +183,13 @@ async function run(ctx: Context, config: Config, io: TuiIo): Promise<void> {
   if (agents === undefined || sessions === undefined || tools === undefined) return
 
   const selection = selectModel(ctx, config.model)
-  const setup: AgentSetup = (agentCtx) => {
+  // `/model` mutates the live Agent's selection, so each Agent's ref is kept
+  // reachable from the Agent itself: `/resume` composes another one, and the
+  // command must reach whichever is attached now.
+  const selections = new WeakMap<Agent, ModelSelectionRef>()
+  const setup: AgentSetup = (agentCtx, agent) => {
     const selected: ModelSelectionRef = { current: selection, assembled: undefined }
+    selections.set(agent, selected)
     installModelSelection(agentCtx, selected)
   }
   const agentOptions = { provider: selection.provider, model: selection.model }
@@ -193,8 +199,9 @@ async function run(ctx: Context, config: Config, io: TuiIo): Promise<void> {
     ? await agents.create({ sessionId: brandString<SessionId>(`session-${randomUUID()}`), meta: { cwd: process.cwd() }, agentOptions, setup })
     : await agents.resume({ resumeSessionId: brandString<SessionId>(config.resume), agentOptions, setup })
 
-  const store = new TuiStore(initialState, config.permissionMode)
+  const store = new TuiStore(initialState, config.permissionMode, routeLabel(selection))
   const handoff = mountResumeCommand(ctx, { store, agentOptions, setup })
+  mountModelCommand(ctx, { store, refFor: agent => selections.get(agent) })
   let current = attach(ctx, tools, store, initial)
 
   let exiting = false
@@ -216,11 +223,9 @@ async function run(ctx: Context, config: Config, io: TuiIo): Promise<void> {
     io.exit(0)
   }
 
-  const model = `${selection.provider}/${selection.model}`
   const mount = (): void => {
     ink.instance = io.render(createElement(App, {
       store,
-      model,
       cwd: current.agent.session.header.cwd ?? process.cwd(),
       sessionId: current.agent.id,
       spinnerIntervalMs: config.spinnerIntervalMs,

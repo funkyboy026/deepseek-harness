@@ -26,12 +26,12 @@ import { ResumeDialog } from './ResumeDialog.tsx'
 import { renderToLines } from './render-to-lines.ts'
 import { clampTranscriptOffset, TranscriptScreen, transcriptWindowRows } from './TranscriptScreen.tsx'
 import { streamRowBudget } from './live-budget.ts'
+import { ModelDialog } from './ModelDialog.tsx'
 import { StatusLine } from './StatusLine.tsx'
 
 /** Props for {@link App}. */
 export interface AppProps {
   store: TuiStore
-  model: string
   cwd: string
   sessionId: string
   spinnerIntervalMs: number
@@ -73,14 +73,14 @@ function rowKey(row: ScrollbackRow): string {
  * @returns the whole terminal UI.
  */
 export function App(props: AppProps): ReactElement {
-  const { store, model, cwd, sessionId, spinnerIntervalMs, reasoningPreviewLines, streamMaxRows } = props
+  const { store, cwd, sessionId, spinnerIntervalMs, reasoningPreviewLines, streamMaxRows } = props
   const { onSubmit, onCancel, onExit, onAlternateScreen } = props
   const state = useSyncExternalStore(listener => store.subscribe(listener), () => store.getSnapshot())
   // Node fills rows only for a TTY, which the TTY-shaped declared type does not say.
   const { stdout }: { stdout: { rows?: number; columns?: number } } = useStdout()
   const [history, setHistory] = useState<readonly string[]>([])
   const armed = useRef(false)
-  const { transcript, dialogs, expanded, commands, notice, screen } = state
+  const { transcript, dialogs, expanded, commands, notice, screen, model } = state
   const dialog = dialogs[0]
   const running = transcript.activeTurn !== undefined || state.status === 'running'
 
@@ -237,6 +237,11 @@ export function App(props: AppProps): ReactElement {
       {screen.kind === 'main' && dialog?.kind === 'resume' && (
         <Box marginTop={1}>
           <ResumeDialog picker={dialog.picker} onPick={(id) => { dialog.picker.resolve(id) }} />
+        </Box>
+      )}
+      {screen.kind === 'main' && dialog?.kind === 'model' && (
+        <Box marginTop={1}>
+          <ModelDialog picker={dialog.picker} onPick={(value) => { dialog.picker.resolve(value) }} />
         </Box>
       )}
       {screen.kind === 'main' && (
